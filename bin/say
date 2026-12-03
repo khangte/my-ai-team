@@ -127,8 +127,45 @@ REPORT_DIR="${SAY_REPORT_DIR:-$STATE_ROOT/team-say}"
 STARTUP_GRACE=45
 QUEUE_DELAY_SECONDS=1800
 
+# ── 기준선 계측 (TEAM_BASELINE_DIR이 있을 때만) ──────────────
+BASELINE_TOOL="$(dirname "${BASH_SOURCE[0]}")/../lib/team-baseline.py"
+BASELINE_MARKER='^[[:space:]]*\[baseline:([0-9a-f]{32}):([0-9a-f]{32})\]'
+baseline_roles=""
+baseline_event() {
+    # 사용법: baseline_event <사건> [key=value...] — 본문 없이 전달 사건만 남긴다.
+    # 기록 실패는 무시해 FIFO·훅·반환값에 영향을 주지 않는다.
+    [ -n "${TEAM_BASELINE_DIR:-}" ] || return 0
+    local event="$1" fields=() from to
+    shift
+    if [ -z "$baseline_roles" ]; then
+        from="$([ -z "${TMUX_PANE:-}" ] || tmux display-message -p -t "$TMUX_PANE" '#{@role}' 2>/dev/null || true)"
+        to="$(tmux display-message -p -t "$pane" '#{@role}' 2>/dev/null || true)"
+        baseline_roles="${from:+from_role=$from} ${to:+to_role=$to}"
+    fi
+    # 메시지 맨 앞의 식별 접두사에서 두 ID만 읽는다.
+    [[ "$msg" =~ $BASELINE_MARKER ]] && fields+=("message_id=${BASH_REMATCH[1]}" "task_id=${BASH_REMATCH[2]}")
+    [[ "$resolved_state" =~ ^\$[0-9]+:%[0-9]+$ ]] && fields+=("pane_id=$resolved_state")
+    # shellcheck disable=SC2086 # baseline_roles는 공백 없는 key=value 묶음이다.
+    python3 -I "$BASELINE_TOOL" record "$TEAM_BASELINE_DIR" "$event" "${fields[@]}" $baseline_roles "$@" >/dev/null 2>&1 || true
+}
+
 deliver() {
+    # 시도마다 새 attempt_id로 시작과 결과를 기록하고 실제 제출은 submit_message에 맡긴다.
+    local attempt=() rc=0
+    [ -z "${TEAM_BASELINE_DIR:-}" ] || attempt=("attempt_id=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')")
+    baseline_event attempt_started "${attempt[@]}"
+    submit_message || rc=$?
+    case "$rc" in
+        0) baseline_event submit_ok "${attempt[@]}" ;;
+        2) baseline_event attempt_failed "${attempt[@]}" outcome=input_stuck ;;
+        *) baseline_event attempt_failed "${attempt[@]}" outcome=send_error ;;
+    esac
+    [ "$rc" -eq 0 ]
+}
+
+submit_message() {
     # 입력 제출을 검증하고 busy를 직접 표시한다. 턴 시작 훅이 돌기 전 다른 발신자의 끼어들기를 막는다.
+    # 반환: 0 제출 추정, 1 전송 오류, 2 입력창 잔류.
     mkdir -p -m 700 "$BUSY_DIR" && touch "$BUSY_DIR/${state_key}"
     # -l: 메시지를 리터럴로 보내 "Enter" 같은 단어가 키 이름으로 해석되지 않게 한다.
     if ! tmux send-keys -t "$pane" -l -- "$msg"; then
@@ -149,11 +186,13 @@ deliver() {
     [ "${#probe}" -ge 8 ] || return 0
     if tmux capture-pane -t "$pane" -p \
         | grep -E '^[[:space:]]*[›>]' | tail -n 1 | grep -qF -- "$probe"; then
+        # 계측 실행의 진단에는 본문을 쓰지 않는다.
+        [ -n "${TEAM_BASELINE_DIR:-}" ] && probe="(baseline)"
         echo "say: WARNING - '$pane'에 메시지가 전달되지 않고 입력창에 남아있는 것으로 보입니다: $probe..." >&2
         # 재시도가 같은 글을 덧붙이지 않도록 입력창을 비우고 busy를 되돌린다.
         tmux send-keys -t "$pane" C-u || true
         rm -f "$BUSY_DIR/${state_key}"
-        return 1
+        return 2
     fi
     return 0
 }
@@ -228,10 +267,13 @@ pane_available() {
     fi
 }
 
-target_busy=false
-if ! pane_available || { [ -z "${SAY_NOWAIT:-}" ] && is_busy; }; then
+target_busy=false receiver_state=unknown
+if ! pane_available; then
     target_busy=true
+elif [ -z "${SAY_NOWAIT:-}" ]; then
+    if is_busy; then target_busy=true receiver_state=busy; else receiver_state=idle; fi
 fi
+[ "$drain_only" = true ] || baseline_event send_requested receiver_state="$receiver_state"
 
 # Stop 훅은 다른 전달과 경합하면 기다리지 않고 다음 Stop이나 watcher에 맡긴다.
 if [ "$drain_once" = true ] && [ "$target_busy" = true ]; then
@@ -247,7 +289,7 @@ if [ "$drain_only" = false ] && { [ -n "${SAY_NOWAIT:-}" ] || [ "$target_busy" =
             ( set -C; : > "$BUSY_DIR/${state_key}" ) 2>/dev/null || target_busy=true
         fi
         if [ "$target_busy" = false ]; then
-            deliver || exit 1
+            deliver || { baseline_event delivery_failed outcome=immediate; exit 1; }
             record_marker
             exit 0
         fi
@@ -259,6 +301,7 @@ if [ "$drain_only" = false ]; then
     queue_lock
     printf '%s\n' "$msg" >> "$queue_file"
     queue_unlock
+    baseline_event enqueued
     record_marker
     if [ "$target_busy" = true ]; then
         echo "say: '$pane'이 작업 중 — 큐에 넣고 유휴가 되면 전송합니다(대기 $(grep -c '' "$queue_file")건)." >&2
@@ -337,11 +380,17 @@ process_queue() {
                         sleep 1
                         continue
                     fi
-                    # watcher의 stderr는 폐기되므로 별도 파일에도 기록한다.
-                    printf '%s say: dropped pane=%s attempts=%s message=%s\n' \
-                        "$(date -Is)" "$pane" "$delivery_attempts" "$msg" >> "$QUEUE_DIR/dropped.log"
-                    record_failure
-                    echo "say: WARNING - '$pane' 전송 ${delivery_attempts}회 실패, 큐 항목 제거: $msg" >&2
+                    if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
+                        # 계측 실행은 본문 없이 사건만 남긴다. 복구는 같은 메시지 ID로 수동 재제출한다.
+                        baseline_event delivery_failed outcome=retries_exhausted
+                        echo "say: WARNING - '$pane' 전송 ${delivery_attempts}회 실패, 큐 항목 제거" >&2
+                    else
+                        # watcher의 stderr는 폐기되므로 별도 파일에도 기록한다.
+                        printf '%s say: dropped pane=%s attempts=%s message=%s\n' \
+                            "$(date -Is)" "$pane" "$delivery_attempts" "$msg" >> "$QUEUE_DIR/dropped.log"
+                        record_failure
+                        echo "say: WARNING - '$pane' 전송 ${delivery_attempts}회 실패, 큐 항목 제거: $msg" >&2
+                    fi
                 fi
             fi
             queue_lock

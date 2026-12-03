@@ -13,7 +13,7 @@ load_functions plugin_skill_set provider_plugin_needed claude_plugin_dir codex_p
     link_codex_base_assets prepare_codex_role_home codex_plugin_source \
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
-    link_owned_skill say_state_exports stop_hook_cmd_for_role write_codex_role_agents shell_quote \
+    link_owned_skill say_state_exports baseline_hook_cmd stop_hook_cmd_for_role write_codex_role_agents shell_quote \
     start_claude_in_pane role_in role_prompt_content merge_team_md ensure_playwright_browser
 
 test_dir="$(mktemp -d)"
