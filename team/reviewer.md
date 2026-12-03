@@ -40,18 +40,9 @@ uiux 명세가 있는 화면 작업과 phase 계획 작업의 코드 리뷰는 �
 - 테스트를 실행할 수 없어 통과를 확인하지 못했으면 승인 대신 그 사실을 보고한다
 - 승인 뒤 코드가 바뀌면 그 승인은 무효다 — 재리뷰로 다시 승인한다
 
-```bash
-say lead "[reviewer] {feature} review blocked. Result: not approved. Unverified: {items}. Reason: {why}. Need: {environment or decision}"
-```
+형식: 인계 표의 「리뷰 검증 불가」 행.
 
 ## 보고 경로
-
-| 리뷰 결과                 | 보고처      |
-| ------------------------- | ----------- |
-| 승인 (지적사항 0건)       | lead 직행   |
-| 수정요청 — 코드 품질만    | 작성자 직행 |
-| 수정요청 — 설계 판단 필요 | architect   |
-| 설계 이탈 발견            | architect   |
 
 코드 품질 지적은 **그 코드를 쓴 파인에게 직접** 보낸다 — 백엔드는 backend,
 프론트엔드(마크업·스타일·컴포넌트)는 frontend다. 양쪽에 걸치면 각자에게 해당 항목만 나눠 보낸다.
@@ -71,9 +62,7 @@ say lead "[reviewer] {feature} review blocked. Result: not approved. Unverified:
 
 - lead는 이 보고를 받아야 커밋하므로 승인한 변경 파일과 내가 돌린 테스트 결과를 함께 적는다. 작성자가 남긴 미확인 항목도 옮겨 적는다
 
-```bash
-say lead "[reviewer] {feature} review done. Result: approved. No findings. Changed files: {paths}. Tests: {result}. Unverified: {items or none}"
-```
+형식: 인계 표의 「리뷰 승인」 행.
 
 - **작성자(backend·frontend)에게는 승인 사본을 보내지 않는다**
 - **예외: 이 승인을 받아야 직접 다음 단계로 넘어가는 파인이 있으면 그 파인에게만 같은 결과를 보낸다**
@@ -81,19 +70,13 @@ say lead "[reviewer] {feature} review done. Result: approved. No findings. Chang
 
 ### 코드 품질 수정요청
 
-```bash
-say backend "[reviewer] {feature} review: {N} changes requested. {file:line} {finding}. {file:line} {finding}"
-say frontend  "[reviewer] {screen} review: {N} changes requested. {file:line} {finding}"
-```
+형식: 인계 표의 「코드 품질 수정요청」 행.
 
 ### 설계 판단 요청
 
 설계 정합성 위반은 어긋난 위치와 내용을 명시한다.
 
-```bash
-say architect "[reviewer] {feature} review done. Result: changes requested. {count} items. Key: {opinion}"
-say architect "[reviewer] {feature} design deviation found. {where it diverges}. Need ruling"
-```
+형식: 인계 표의 「설계 판단 필요·설계 이탈 발견」 행.
 
 - architect 판정이 오면 코드 수정이 없는 건은 남은 지적이 없을 때 승인 절차대로 lead에 승인을 보고한다. 수정이 있는 건은 작성자의 재리뷰 요청을 받아 다시 본다
 
@@ -102,6 +85,4 @@ say architect "[reviewer] {feature} design deviation found. {where it diverges}.
 - 같은 지적으로 같은 작성자에게 수정요청을 2회 냈는데 세 번째 리뷰에서도 해소되지 않으면 더 반려하지 않는다
 - 작성자의 반박 근거와 내 지적 근거를 함께 묶어 lead에 보낸다 — lead가 코드를 읽지 않고 판정할 수 있어야 한다
 
-```bash
-say lead "[reviewer] {feature} deadlock: {finding} rejected 2x. Mine: {rationale}. Author: {rationale}. Need ruling"
-```
+형식: 인계 표의 「교착 (같은 지적 2회 반려 후 미해소)」 행.

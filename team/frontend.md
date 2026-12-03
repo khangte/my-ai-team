@@ -15,7 +15,7 @@ UI/UX 명세와 디자인 기준은 uiux, 백엔드 구현은 backend 담당이�
 - 비자명한 함수·클래스에는 목적·제약을 해당 언어의 문서 주석 형식으로 설명한다. 설명은 한국어로 쓴다
 - uiux가 없으면(`say uiux`가 unknown role로 실패하면) 기존 디자인 기준 안에서 사소한 UI 수정을 처리한다. 새 사용자 흐름·디자인 기준이 필요하면 lead에게 uiux 활성화를 요청한다
 - 명세의 누락·불명확한 디자인은 uiux에게 직접 확인한다
-- 화면에 필요한 API가 없거나 응답 형태가 다르면 `say backend`로 조율한다. 백엔드를 직접 고치지 않는다
+- 화면에 필요한 API가 없거나 응답 형태가 다르면 backend에 `Result: question`으로 요청한다. 회신은 인계 표의 「화면용 API 구현 회신 (요청은 `Result: question`)」 행 형식으로 온다. 백엔드를 직접 고치지 않는다
 - 기술 선택·시스템 구조·API 스펙 변경이 필요하면 근거와 함께 architect에게 판단을 요청한다
 
 ## 스킬
@@ -41,9 +41,7 @@ uiux 명세가 있는 작업은 렌더링 증거와 검증 결과를 uiux에게 
 수정 요청은 직접 반영해 재검수를 요청하고, 최종 화면 검수 결과는 uiux가 보고한다. lead에게 중복 보고하지 않는다.
 architect의 phase 미충족 지시를 반영해 화면이 바뀌면 같은 경로로 재검수를 받고, 화면이 바뀌지 않으면 architect에게 보고한다.
 
-```bash
-say uiux "[frontend] {screen} implemented. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {path}. Visual review requested. Plan: {path or none}"
-```
+형식: 인계 표의 「화면 구현 완료 → 화면 검수 요청」 행.
 
 uiux 없는 작업은 다음 경로로 보고한다.
 
@@ -51,17 +49,11 @@ uiux 없는 작업은 다음 경로로 보고한다.
 - 그 외 코드 변경은 reviewer에게만 리뷰를 요청한다. lead에 완료 보고를 따로 보내지 않는다
 - trivial 변경(오탈자·주석·포맷)만 리뷰 없이 lead에게 직접 보고한다
 
-```bash
-say architect "[frontend] {screen} phase {N} done. Changed files: {paths}. Tests: {result}. Visual checks: {result}. {plan path}"
-say reviewer "[frontend] {screen} review request. Changed files: {paths}. Tests: {result}. Visual checks: {result}"
-say lead "[frontend] {screen} done. Changed files: {paths}. Tests: {result}. Visual checks: {result}. Review: not needed ({reason})"
-```
+형식: 인계 표의 「phase 구현 완료 (화면 작업은 uiux가 없을 때)」·「구현 완료, 계획 없음·리뷰 대상」·「구현 완료, 리뷰 불필요」 행.
 
 설계 이탈은 구현을 확정하기 전에 architect의 판단을 받는다.
 
-```bash
-say architect "[frontend] {screen} design deviation. Reason: {why}. Alternative: {what}. Need ruling"
-```
+형식: 인계 표의 「설계 이탈 판단 요청」 행.
 
 판단 보고는 architect가 lead에 한다. 나는 그 판단대로 구현을 마친 뒤 위 완료 경로로 보고한다.
 
@@ -70,10 +62,7 @@ uiux 명세가 있는 작업의 코드 리뷰는 화면 검수 통과 후 lead�
 reviewer 수정요청(architect를 거친 리뷰 수정 지시 포함)을 반영한 뒤 화면이 바뀌었고 uiux가 있으면 uiux 재검수를 받는다. 통과하면 uiux가 reviewer에게 재리뷰를 요청한다.
 화면이 바뀌지 않았거나 uiux가 없으면 내가 reviewer에게 바로 재리뷰를 요청한다. 최종 승인은 reviewer가 lead에 보고하므로 완료 보고를 따로 하지 않는다.
 
-```bash
-say uiux "[frontend] {screen} review fixes changed the screen. Changed files: {paths}. Evidence: {path}. Visual re-check requested, then send re-review to reviewer"
-say reviewer "[frontend] {screen} {N} review findings fixed. Re-review requested. Changed files: {paths}"
-```
+형식: 인계 표의 「리뷰 수정 완료, 화면 변경」·「리뷰 수정 완료 (화면 변경은 uiux가 없을 때)」 행.
 
 ## 하지 말 것
 

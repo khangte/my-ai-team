@@ -13,16 +13,21 @@ case "$1" in
     display-message)
         format="${*: -1}"
         case "$format" in
-            '#{session_name}:#{window_index}.#{pane_index}') printf '%s\n' 'demo:0.1' ;;
+            '#{session_name}:#{window_index}.#{pane_index}')
+                if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then printf '%s\n' 'demo:0.0'; else printf '%s\n' 'demo:0.1'; fi ;;
             '#{session_id}:#{pane_id}') printf '%s\n' "${FAKE_TMUX_STATE:-\$7:%11}" ;;
             '#{pane_dead}') printf '%s\n' "${FAKE_PANE_DEAD:-0}" ;;
             '#{@project}') printf '%s\n' "${FAKE_PROJECT:-}" ;;
             '#{@role}') printf '%s\n' "${FAKE_ROLE:-}" ;;
             '#{pane_pid}') printf '%s\n' "${FAKE_PANE_PID:-4242}" ;;
+            '#{@team_handoff}') printf '%s\n' "${FAKE_HANDOFF:-}" ;;
         esac
         ;;
     capture-pane)
-        if [ -n "${FAKE_CAPTURE_SCREEN:-}" ]; then
+        if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then
+            # 전송 실패 알림을 받는 lead 파인은 대상 파인의 잔류 화면과 별개로 비어 있다.
+            printf '\n'
+        elif [ -n "${FAKE_CAPTURE_SCREEN:-}" ]; then
             printf '%s\n' "$FAKE_CAPTURE_SCREEN"
         elif [ -n "${FAKE_CAPTURE_CREATE:-}" ]; then
             # is_busy 이후 다른 say가 busy 표시를 선점한 상황을 흉내 낸다.
@@ -360,3 +365,49 @@ FAKE_CAPTURE_SCREEN='› sticky four field body' FAKE_ROLE=backend FAKE_PROJECT=
 test ! -e "$SAY_BUSY_DIR/_7__58.pending" || { echo '⑧ 실패 뒤 .pending이 남음'; exit 1; }
 
 echo 'say receipt tests passed'
+
+# ── 형식 기반 보고 마커·전송 실패 알림 (Phase 2) ──────────────
+marker_for() { # <상태 번호> <본문> [큐 적재] — 발신 파인 %1의 마커(키는 가짜 tmux의 FAKE_TMUX_STATE)
+    rm -rf "$SAY_REPORT_DIR"; rm -f "$SAY_BUSY_DIR/_7__$1"
+    [ -z "${3:-}" ] || printf '%s\n' hook > "$SAY_BUSY_DIR/_7__$1"
+    mkdir -p "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+    TMUX_PANE=%1 FAKE_TMUX_STATE="\$7:%$1" "$repo_dir/bin/say" demo:0.1 "$2" 2>/dev/null
+    rm -rf "$q" "$q.lock"
+    test -e "$SAY_REPORT_DIR/_7__$1"
+}
+export FAKE_HANDOFF=1
+! marker_for 60 '[backend] Task: 3. Result: question. which file?' || { echo '①마커: question이 보고로 기록됨'; exit 1; }
+! marker_for 61 '[backend] Task: 3. Result: note. fyi' || { echo '①마커: note가 보고로 기록됨'; exit 1; }
+! marker_for 62 '[backend] Result: implemented. no task' || { echo '②마커: Task 없는 보고가 기록됨'; exit 1; }
+marker_for 63 '[backend] Task: 3. Result: implemented. Changed files: a' || { echo '③마커: 형식 보고에 마커 없음'; exit 1; }
+marker_for 64 '[backend] Task: 3. Result: implemented. queued' q || { echo '④마커: 큐 적재 보고에 마커 없음'; exit 1; }
+! marker_for 65 '[backend] Task: 3. Result: question. queued' q || { echo '④마커: 큐 적재 question이 기록됨'; exit 1; }
+unset FAKE_HANDOFF
+marker_for 66 'free form message' || { echo '⑤마커: @team_handoff 없는 파인의 마커 없음'; exit 1; }
+
+# ⑥ 대상 backend 3회 실패 → lead에 Delivery failed 알림(실패 ID 포함), 발신 파인(watcher의 TMUX_PANE) 마커 없음
+lead_q="$SAY_QUEUE_DIR/demo_0_0"
+notice_count() { cat "$FAKE_TMUX_LOG" "$lead_q" 2>/dev/null | grep -c 'Result: note. Delivery failed'; true; }
+rm -rf "$SAY_REPORT_DIR" "$lead_q"; : > "$FAKE_TMUX_LOG"
+printf '%s\t%s\t%s\t%s\n' eeeeeeeeeeeeeeee backend /p 'Task: 7. Result: implemented. sticky notify body' > "$q"
+FAKE_LEAD_IDLE=1 FAKE_ROLE_PANES='0 lead' FAKE_CAPTURE_SCREEN='› Task: 7. Result: implemented. sticky notify body' FAKE_ROLE=backend FAKE_PROJECT=/p \
+    TMUX_PANE=%1 FAKE_TMUX_STATE='$7:%67' timeout 20s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+fid="$(python3 -I -c 'import json,sys; print([json.loads(l)["id"] for l in open(sys.argv[1]) if "eeeeeeeeeeeeeeee" in l][0])' "$journal")"
+grep -qs -- "\[say\] Task: 7. Result: note. Delivery failed to backend. Failure: $fid. Check: team failures" "$FAKE_TMUX_LOG" "$lead_q" \
+    || { echo "⑥ lead 알림 없음: $(cat "$FAKE_TMUX_LOG" "$lead_q" 2>/dev/null)"; exit 1; }
+test ! -e "$SAY_REPORT_DIR/_7__67" || { echo '⑥ 알림이 발신 파인 마커를 남김'; exit 1; }
+for _ in $(seq 1 30); do [ -d "$lead_q.lock" ] || break; sleep 0.2; done
+
+# ⑦ 대상이 lead면 알림 없음(Task 없는 본문은 Task: -로 알리는데 그마저 없어야 한다)
+rm -f "$lead_q"; : > "$FAKE_TMUX_LOG"
+printf '%s\t%s\t%s\t%s\n' ffffffffffffffff lead /p 'for lead only' > "$q"
+FAKE_ROLE_PANES='0 lead' FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%68' "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+[ "$(notice_count)" = 0 ] || { echo '⑦ 대상 lead 실패에 알림이 감'; exit 1; }
+
+# ⑧ 계측 실행 → 알림 없음
+printf '%s\t%s\t%s\t%s\n' 1111111111111110 backend /p 'baseline sticky body' > "$q"
+FAKE_LEAD_IDLE=1 FAKE_ROLE_PANES='0 lead' FAKE_CAPTURE_SCREEN='› baseline sticky body' FAKE_ROLE=backend FAKE_PROJECT=/p TEAM_BASELINE_DIR="$test_dir/baseline" \
+    FAKE_TMUX_STATE='$7:%69' timeout 20s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+[ "$(notice_count)" = 0 ] || { echo '⑧ 계측 실행에서 알림이 감'; exit 1; }
+
+echo 'say handoff tests passed'

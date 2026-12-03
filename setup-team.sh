@@ -432,6 +432,32 @@ merge_team_md() {
 }
 
 # ── 유틸: 역할 지침 조립 (Claude·Codex 공용) ────────────────
+handoff_rows() {
+    # 사용법: handoff_rows <인계 표 파일> <역할> <"공백으로 구분한 팀 명단">
+    # 제목 줄을 빼고 표 밖 줄은 그대로, 표는 머리 두 줄과 남는 행만 출력한다.
+    # 발신·수신 칸(역할을 /로 나열, *는 누구나)에서 팀에 없는 역할을 지우고, 한 칸이라도 비면 행을 버린다.
+    # lead는 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
+    awk -F'|' -v role="$2" -v team=" $3 " '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function keep(cell,   n, i, a, out) {
+            n = split(cell, a, "/"); out = ""
+            for (i = 1; i <= n; i++)
+                if (a[i] == "*" || index(team, " " a[i] " ")) out = out (out == "" ? "" : "/") a[i]
+            return out
+        }
+        function has(cell) { return index("/" cell "/", "/" role "/") || index("/" cell "/", "/*/") }
+        /^# / { next }
+        !/^\|/ { if (started || NF) { print; started = 1 } next }
+        { started = 1 }
+        ++rows <= 2 { print; next }
+        {
+            from = keep(trim($3)); to = keep(trim($4))
+            if (from == "" || to == "") next
+            if (role != "lead" && !has(from) && !has(to)) next
+            print "| " trim($2) " | " from " | " to " | " trim($5) " |"
+        }' "$1"
+}
+
 role_prompt_content() {
     # 사용법: role_prompt_content <역할 지침 파일> <역할> <작업 디렉터리>
     # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 lead 팀원 표를 붙여 출력한다.
@@ -446,6 +472,13 @@ role_prompt_content() {
 현재 셸의 cwd는 역할별 런타임 디렉터리(\`$work_dir\`)이며 작업 대상이 아니다.
 **실제 프로젝트 루트는 \`$PROJECT_DIR\` 이다.** 파일을 읽고 쓰거나 git을 다룰 때는
 그 경로를 기준으로 하고, 셸 작업이 필요하면 먼저 \`cd $(shell_quote "$PROJECT_DIR")\` 한다."
+    fi
+    # 공통 인계 표에서 현재 팀에 해당하는 행만 골라 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
+    local handoffs="$PROJECT_DIR/team/handoffs.md"
+    [ -f "$handoffs" ] || handoffs="$TEAM_DIR/handoffs.md"
+    if [ -f "$handoffs" ]; then
+        content+=$'\n\n'"## 인계 (자동 생성)"$'\n\n'"현재 팀: $(IFS=,; printf '%s' "${names[*]}" | sed 's/,/, /g')"$'\n\n'
+        content+="$(handoff_rows "$handoffs" "$role" "${names[*]}")"
     fi
     if [ "$role" = "lead" ]; then
         content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
@@ -1418,6 +1451,8 @@ for ((pane = 0; pane < PANE_COUNT; pane++)); do
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state ready || true
         # 수신 확인 훅을 받은 파인 표시. team status는 이 표시가 없는 파인의 수신 상태를 미지원으로 보여 준다.
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_receipt 1 || true
+        # 인계 표를 받은 파인 표시. say는 이 파인의 보고 마커를 Task·Result 형식으로만 남긴다.
+        tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_handoff 1 || true
         echo -e "${GREEN}✅ 실행 완료${NC}"
     else
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state failed || true

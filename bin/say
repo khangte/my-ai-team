@@ -78,6 +78,11 @@ record_marker() {
     local sender sender_key
     sender="$(tmux display-message -p -t "$TMUX_PANE" '#{session_id}:#{pane_id}' 2>/dev/null || true)"
     [ -n "$sender" ] || return 0
+    # 인계 표를 받은 파인은 Task와 보고 종류(question·note 제외)가 있는 메시지만 보고로 센다.
+    if [ "$(tmux display-message -p -t "$TMUX_PANE" '#{@team_handoff}' 2>/dev/null || true)" = 1 ]; then
+        [[ "$msg" =~ Task:\ [^\ .]+ ]] && [[ "$msg" =~ Result:\ ([a-z-]+) ]] || return 0
+        case "${BASH_REMATCH[1]}" in question|note) return 0 ;; esac
+    fi
     sender_key="${sender//[^0-9A-Za-z]/_}"
     mkdir -p -m 700 "$REPORT_DIR"
     : > "$REPORT_DIR/$sender_key"
@@ -339,8 +344,16 @@ record_failure() {
     # 역할·프로젝트는 큐 줄의 값(기존 형식 줄이면 파인의 현재 값)이다. team retry가 원래 역할의 현재 파인을 찾는다.
     local project="${line_project:-$to_project}" role="${line_role:-$to_role}"
     [ -n "$project" ] && [ -n "$role" ] && [ -n "$resolved_pane" ] || return 0
-    python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
-        "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2" > /dev/null || true
+    local failure_id task=-
+    failure_id="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
+        "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2")" || return 0
+    # lead가 모르는 사이 인계가 사라지지 않도록 알린다. lead 자신에게 갈 메시지면 알릴 곳이 없다.
+    [ "$role" != lead ] || return 0
+    [[ "$msg" =~ Task:\ ([^\ .]+) ]] && task="${BASH_REMATCH[1]}"
+    # TMUX_PANE을 지워 발신 파인 보고 마커를 남기지 않고, 재제출 ID(SAY_MESSAGE_ID)를 알림에 물려주지 않는다.
+    env -u TMUX_PANE -u SAY_MESSAGE_ID "$0" "${resolved_pane%%:*}:lead" \
+        "[say] Task: $task. Result: note. Delivery failed to $role. Failure: $failure_id. Check: team failures" \
+        > /dev/null 2>&1 || true
 }
 
 QUEUE_LINE_RE=$'^([0-9a-f]{16})\t([^\t]*)\t([^\t]*)\t(.*)$'

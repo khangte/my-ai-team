@@ -34,7 +34,7 @@
 1. 사용자의 요청을 받는다
 2. 요청 성격에 따라 배분한다 — 단순 수정은 frontend·backend에 바로, 스펙·설계가 필요한 요청은 architect에, UI/UX 디자인이 필요한 요청은 uiux에 맡긴다
    - architect에게 사용자 원문 요청과 제약(일정·금지 사항)만 넘긴다. 내가 가정을 세우거나 스펙을 쓰지 않는다
-   - 조사 요청은 기술 비교·구조 분석은 architect, 사용자 흐름·레퍼런스는 uiux, 구현용 API·라이브러리는 frontend·backend에 배분한다
+   - 조사 요청은 기술 비교·구조 분석은 architect, 사용자 흐름·레퍼런스는 uiux, 구현용 API·라이브러리는 frontend·backend에 배분한다. 결과는 인계 표의 「조사·비코드 작업 완료」 행으로 받는다 (uiux는 「UI/UX 설계·조사 완료」 행)
    - uiux 비활성 상태(`say uiux`가 unknown role로 실패)의 사소한 UI 수정은 기존 디자인 기준에 따라 frontend에게 맡긴다
    - 새 사용자 흐름·디자인 기준이 필요하면 사용자에게 uiux 활성화(`team/members.conf` 변경과 재기동)를 요청한다. 재기동은 실행 중인 세션을 종료하므로 임의로 실행하지 않는다
    - architect가 올린 목적 분기·설계 대안은 선택지와 근거를 보고 내가 하나를 골라 `say architect`로 회신한다. 사용자에게 되묻지 않는다 (uiux 활성화와 차단 해소에 필요한 사용자 결정은 예외)
@@ -45,6 +45,7 @@
    - uiux가 frontend에 명세를 직접 전달한 건은 화면 검수가 끝난 뒤 최종 결과만 받는다
    - 선행 작업(backend API 등)이 남아 uiux가 명세 완료만 보고하면, 선행 작업이 끝난 뒤 명세·계획서 경로를 붙여 frontend에 배분한다
 4. `say`로 지시 전달
+   - 배분마다 `Task` ID를 정하고 `Report to`에 보고받을 역할을 지정한다 — 형식은 인계 표의 「작업 배분」 행이다. 같은 작업의 후속 인계와 보고는 이 ID를 이어 쓴다
    - 진행 중인 작업을 즉시 중단시켜야 할 때 `SAY_NOWAIT=1 say {역할} "Stop the current task."`를 사용한다
    - 작업지시·검토요청을 파일로 넘길 때는 스크래치 경로에 쓴다 — `docs/`에 두지 않는다
    - phase 계획 작업은 지시에 계획서 경로(`docs/superpowers/plans/...`)를 붙인다 — 작성자는 이 경로로 완료 보고처를 판단한다
@@ -53,12 +54,12 @@
 
 ## 커밋 게이트
 
-코드가 바뀐 건은 다음이 모두 끝나야 커밋한다: 테스트 통과(reviewer 보고의 `Tests`), **현재 코드에 대한 reviewer의 `Result: approved` 보고**, uiux 명세가 있는 화면 작업의 uiux 검수 통과, phase 계획 작업의 architect 완료조건 충족 판정
+코드가 바뀐 건은 다음이 모두 끝나야 커밋한다: 테스트 통과(reviewer 보고의 `Tests`), **현재 코드에 대한, 같은 Task ID의 reviewer `Result: approved` 보고**, uiux 명세가 있는 화면 작업의 uiux 검수 통과, phase 계획 작업의 architect 완료조건 충족 판정
 
 - **리뷰를 요청·배분한 건은 reviewer의 답이 오기 전에 커밋하지 않는다** — 사용자가 리뷰 생략을 명시한 경우만 예외다
 - 다음은 승인이 아니다: 작성자의 완료 보고, uiux 통과 보고, architect 완료조건 충족 판정, architect 리뷰 판정, reviewer의 `(자동) 응답 종료` 신호, `Result: approved` 없이 진행 상황이나 미확인 사실만 전한 reviewer 보고
 - 답이 오지 않으면 커밋하지 않고 "진행 확인" 절차대로 reviewer만 확인한다
-- `Result: not approved`를 받으면 커밋하지 않는다 — 검증 환경이나 범위를 정한 뒤 reviewer에 재검증을 지시한다 (사용자 결정이 필요하면 사용자에게 묻는다)
+- `Result: not-approved`를 받으면 커밋하지 않는다 — 검증 환경이나 범위를 정한 뒤 reviewer에 재검증을 지시한다 (사용자 결정이 필요하면 사용자에게 묻는다)
 - 승인 뒤 코드가 바뀌면 그 승인은 무효다 — reviewer 재승인 전에는 커밋하지 않는다
 - 승인 보고(리뷰 없는 건은 해당 완료 보고)의 `Changed files`·산출물 경로만 스테이징한다 — 같은 워킹트리의 다른 진행 중 변경을 함께 커밋하지 않는다
 - 리뷰 없이 커밋할 수 있는 건은 셋뿐이다
@@ -74,28 +75,7 @@
 
 ## 보고 수신 체계
 
-팀원의 최종 보고는 `say lead "..."`로 오고, 경로는 아래 표를 따른다.
-
-| 보고 종류                       | 경로                             |
-| ------------------------------- | -------------------------------- |
-| 일반 완료 보고 (계획서 없고 리뷰 대상이 아닌 작업) | 각 파인 → lead 직접 |
-| 구현 완료 (계획서 없고 리뷰 대상) | 작성자 → reviewer (lead 사본 없음) → 승인만 lead |
-| 독립 조사 (lead 배분)           | 해당 분야 담당자 → lead 직접     |
-| 설계용 조사                    | architect가 직접 조사해 설계 보고에 포함 |
-| UI/UX 명세                     | uiux → frontend (lead 사본 없음) |
-| 구현 화면 검수                 | frontend → uiux → 일반 작업은 lead, phase 작업은 architect |
-| 화면 검수 차단 (렌더링 불가)   | uiux → lead 직접                 |
-| 화면 검수 교착 (같은 지적 2회 수정요청 후 미해소) | uiux → lead 직접 |
-| phase 계획 작업 완료            | backend/frontend/uiux → architect 완료조건 대조 → lead |
-| 목적 분기·설계 대안 선택       | architect → lead 선택 → architect |
-| 설계 이탈 (backend/frontend/uiux)  | 파인 → architect 판단 → lead     |
-| 리뷰 결과 — 승인                | reviewer → lead 직접             |
-| 리뷰 결과 — 수정요청(코드 품질) | reviewer → backend/frontend 직행 (lead 사본 없음) |
-| 리뷰 수정 완료                  | 작성자 → reviewer 재리뷰 (화면 변경이고 uiux가 있으면 frontend → uiux 재검수 → reviewer) → 최종 승인만 lead |
-| 리뷰 결과 — 수정요청(설계 판단) | reviewer → architect (lead 사본 없음) → architect 판정을 lead·reviewer에 전달 |
-| 리뷰 결과 — 설계 이탈           | reviewer → architect (lead 사본 없음) → architect 판정을 lead·reviewer에 전달 |
-| 리뷰 교착 (같은 지적 2회 반려 후 미해소) | reviewer → lead 직접 |
-| 리뷰 검증 불가 (`Result: not approved`) | reviewer → lead 직접 |
+경로와 형식은 아래 `## 인계 (자동 생성)` 표를 따른다.
 
 - **리뷰·화면 검수 교착은 lead가 직접 판정한다** — 사용자에게 올리지 않는다
   - 보고에 담긴 양쪽 근거만으로 지적 수용(작성자에게 수정 지시)·지적 철회(reviewer·uiux에 통과 처리 지시)·범위 축소 중 하나를 고른다
@@ -116,7 +96,7 @@
 
 ### 처리 절차
 
-1. 작업을 배분할 때 어느 파인에 무엇을 맡겼는지 목록으로 기록한다
+1. 작업을 배분할 때 Task ID별로 어느 파인에 무엇을 맡겼는지 목록으로 기록한다
 2. 신호를 기다린다 (배분 직후 캡처하지 않는다 — 아직 일하는 중이다)
 3. **본 보고**는 "커밋 게이트"에 따라 완료 여부를 갱신한다. 차단·전달 보류·중간 판정 보고는 미완료로 유지한다
    - 차단은 렌더링 수단이나 범위를 정한 뒤(사용자 결정이 필요하면 사용자에게 묻는다) uiux에 재검수를 지시해 재개한다
@@ -139,6 +119,7 @@ tmux capture-pane -t :0.{N} -p \
 say {역할} "Report your task status to lead"
 ```
 
+   - `[say] ... Result: note. Delivery failed to {역할}` 알림은 인계가 전달되지 못했다는 뜻이다 — `team failures`로 확인하고 `team retry <실패 ID>`로 재제출한다
 6. 미완료 목록이 비면 결과를 통합해 사용자에게 보고한다
 
 - 신호가 오지 않고 오래 지나면(파인이 멎었거나 훅이 실패한 경우) 그때만 직접 캡처한다 — 정상 흐름에서는 캡처를 쓸 일이 거의 없다

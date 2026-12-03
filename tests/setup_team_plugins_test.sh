@@ -14,7 +14,7 @@ load_functions plugin_skill_set provider_plugin_needed claude_plugin_dir codex_p
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
     link_owned_skill say_state_exports baseline_hook_cmd stop_hook_cmd_for_role write_codex_role_agents shell_quote \
-    start_claude_in_pane role_in role_prompt_content merge_team_md ensure_playwright_browser
+    start_claude_in_pane role_in role_prompt_content handoff_rows merge_team_md ensure_playwright_browser
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
@@ -694,6 +694,55 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
     # 저장소 자신이 프로젝트면 병합하지 않는다.
     PROJECT_DIR="$SCRIPT_DIR"; merge_team_md AGENTS.md codex x >/dev/null
     [ "$(cat "$SCRIPT_DIR/AGENTS.md")" = v2 ] || fail '저장소 원본에 병합함'
+)
+
+# ── 인계 표 렌더링 (Phase 2) ────────────────────────────────────
+(
+    PROJECT_DIR="$test_dir/hproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(lead architect backend reviewer)
+    unset TEAM_MEMBER_NAMES
+    mkdir -p "$PROJECT_DIR"; printf '# role body\n' > "$test_dir/role.md"
+    render() { role_prompt_content "$test_dir/role.md" "$1" "$PROJECT_DIR"; }
+    row() { grep -F "| $1 |" <<< "$2" || true; }   # 상황 칸으로 행을 찾는다
+    be="$(render backend)" ld="$(render lead)"
+    expect_in '## 인계 (자동 생성)' "$be"
+    expect_in '| 상황 | 발신 | 수신 | 형식 |' "$be"
+    expect_not_in '# 역할 인계 표' "$be"
+    expect_in '`Result: question`(진행 질문)' "$be"
+    # ① backend → architect(칸 값 backend), * → * 질문 행, uiux·frontend 단독 행 없음
+    expect_in '| backend | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux가 없을 때)' "$be")"
+    expect_in '| * | * |' "$(row '진행 질문 (보고 아님)' "$be")"
+    for r in 'UI/UX 명세 완료' '화면 구현 완료 → 화면 검수 요청' '리뷰 수정 완료, 화면 변경' '설계·계획 완료'; do
+        [ -z "$(row "$r" "$be")" ] || fail "① backend 섹션에 '$r' 행이 있음"
+    done
+    # ② 설계 이탈 판정의 수신 칸이 backend/lead로 걸러진다
+    expect_in '| architect | backend/lead |' "$(row '설계 이탈 판정' "$be")"
+    # ③ lead에는 남은 행이 모두 있고 frontend → uiux 행은 없다
+    for r in '설계·계획 완료' '리뷰 승인' '코드 품질 수정요청' '교착 (같은 지적 2회 반려 후 미해소)' '설계 이탈 판정'; do
+        [ -n "$(row "$r" "$ld")" ] || fail "③ lead 섹션에 '$r' 행이 없음"
+    done
+    for r in '화면 구현 완료 → 화면 검수 요청' 'UI/UX 명세 완료' '리뷰 수정 완료, 화면 변경'; do
+        [ -z "$(row "$r" "$ld")" ] || fail "③ lead 섹션에 '$r' 행이 있음"
+    done
+    expect_in '| reviewer | lead |' "$(row '교착 (같은 지적 2회 반려 후 미해소)' "$ld")"
+    # 인계 섹션은 lead 팀원 표 앞에 온다
+    [[ "$ld" == *'## 인계 (자동 생성)'*'## 팀원 배분 (자동 생성)'* ]] || fail '인계 섹션이 팀원 표 뒤에 있음'
+    # ④ 현재 팀 줄
+    expect_in '현재 팀: lead, architect, backend, reviewer' "$be"
+    # ⑦ TEAM_MEMBER_NAMES가 있으면 그 명단으로 거른다(restart-role은 MEMBER_NAMES를 한 명으로 좁힌다)
+    MEMBER_NAMES=(backend) TEAM_MEMBER_NAMES=(lead architect backend reviewer)
+    expect_in '현재 팀: lead, architect, backend, reviewer' "$(render backend)"
+    expect_in '| backend | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux가 없을 때)' "$(render backend)")"
+    MEMBER_NAMES=(lead architect backend reviewer); unset TEAM_MEMBER_NAMES
+    # ⑤ 프로젝트 team/handoffs.md가 저장소 파일보다 우선한다
+    mkdir -p "$PROJECT_DIR/team"
+    printf '# 제목\n프로젝트 인계 문단\n\n| 상황 | 발신 | 수신 | 형식 |\n| --- | --- | --- | --- |\n| 프로젝트 행 | backend | lead | `x` |\n| 없는 역할 행 | uiux | lead | `y` |\n' > "$PROJECT_DIR/team/handoffs.md"
+    out="$(render backend)"
+    expect_in '프로젝트 인계 문단' "$out"; expect_in '| 프로젝트 행 | backend | lead |' "$out"
+    expect_not_in '없는 역할 행' "$out"; expect_not_in '# 제목' "$out"; expect_not_in '설계 이탈 판정' "$out"
+    # ⑥ 두 파일이 모두 없으면 섹션이 없다
+    rm "$PROJECT_DIR/team/handoffs.md"; TEAM_DIR="$test_dir/nohandoffs"
+    expect_not_in '## 인계' "$(render backend)"
+    expect_not_in '## 인계' "$(render lead)"
 )
 
 printf 'setup-team 플러그인·재사용·기동 대기 테스트 통과\n'

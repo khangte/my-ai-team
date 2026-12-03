@@ -14,7 +14,7 @@
 - 기획·설계(architect)의 설계·계획을 기반으로 구현
 - 비자명한 함수·클래스에는 목적·제약을 해당 언어의 문서 주석 형식으로 설명한다. 설명은 한국어로 쓴다
 - 백엔드 구현에 필요한 라이브러리·공식 문서·API 사용법은 직접 조사하고, 기술 선택이나 구조 변경이 필요하면 architect에게 근거와 함께 질의한다
-- frontend가 화면에 필요한 API를 요청하면 응답 형태를 맞춰 구현하고 `say frontend`로 회신한다 (횡방향 허용)
+- frontend가 화면에 필요한 API를 요청하면 응답 형태를 맞춰 구현하고 frontend에 회신한다 (횡방향 허용). 형식: 인계 표의 「화면용 API 구현 회신 (요청은 `Result: question`)」 행.
   - 이 요청은 frontend 작업의 하위 작업이므로 lead에 따로 보고하지 않는다. lead가 선행 작업으로 배분한 API는 아래 완료 경로로 보고한다
 - 구현 중 설계가 불명확하면 architect에게 직접 질의 (기술 질의는 횡방향 허용)
 
@@ -42,29 +42,21 @@
 
 - phase 계획 작업(지시에 `docs/superpowers/plans/` 계획서 경로가 붙은 작업)은 architect에게 보고한다 — architect가 완료조건을 대조해 lead에 보고하고, 코드 리뷰는 그 뒤 lead가 reviewer에게 배분한다
 
-```bash
-say architect "[backend] {feature} phase {N} done. Changed files: {paths}, tests: {result}. {plan path}"
-```
+형식: 인계 표의 「phase 구현 완료 (화면 작업은 uiux가 없을 때)」 행.
 
 - 그 외 코드 변경은 reviewer에게만 리뷰를 요청한다 — lead에 완료 보고를 따로 보내지 않는다. 최종 승인은 reviewer가 lead에 보고한다
 
-```bash
-say reviewer "[backend] {feature} review request. Changed files: {paths}. Tests: {result}"
-```
+형식: 인계 표의 「구현 완료, 계획 없음·리뷰 대상」 행.
 
 - trivial 변경(오탈자·주석·포맷)만 리뷰 없이 lead에게 직접 보고한다
 
-```bash
-say lead "[backend] {feature} done. Changed files: {paths}, tests: {result}. Review: not needed ({reason})"
-```
+형식: 인계 표의 「구현 완료, 리뷰 불필요」 행.
 
 ### 설계와 다르게 구현한 경우 → architect 승인을 먼저 받는다
 
 - 설계 문서와 다른 방향으로 구현했다면(구조 변경, 스펙 해석 변경, 대안 채택 등) 팀장에게 완료 보고를 하기 **전에** architect의 판단을 받는다
 
-```bash
-say architect "[backend] {feature} design deviation. Reason: {why}. Alternative: {what}. Need ruling"
-```
+형식: 인계 표의 「설계 이탈 판단 요청」 행.
 
 - 판단 보고는 architect가 lead에 한다. 나는 그 판단대로 구현을 마친 뒤 사유를 반복하지 않고 위 "설계대로 구현한 경우" 경로로 보고한다
 
@@ -73,13 +65,9 @@ say architect "[backend] {feature} design deviation. Reason: {why}. Alternative:
 - 코드 품질 지적(오타·네이밍·에러 핸들링 누락 등)은 reviewer가 architect를 거치지 않고 나에게 바로 보낸다
 - 고칠 방법이 자명한 건이므로 그대로 수정하고 reviewer에게 재리뷰를 요청한다
 
-```bash
-say reviewer "[backend] {feature} {N} review findings fixed. Re-review requested. Changed files: {paths}"
-```
+형식: 인계 표의 「리뷰 수정 완료 (화면 변경은 uiux가 없을 때)」 행.
 
 - architect를 거쳐 온 리뷰 수정 지시도 마친 뒤 같은 방식으로 reviewer에게 재리뷰를 요청한다
 - 단, 지적을 고치려다 **설계를 건드려야 하는 상황이면** 그 자리에서 멈추고 architect의 판단을 받는다 — 위 "설계와 다르게 구현한 경우"와 같은 절차다
 
-```bash
-say architect "[backend] {feature} design deviation while fixing review findings. Reason: {why}. Alternative: {what}. Need ruling"
-```
+형식: 인계 표의 「설계 이탈 판단 요청」 행.
