@@ -64,6 +64,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 - 대상 프로젝트에 `team/members.conf`가 있으면 저장소 기본값 대신 그 파일만 사용
 - 저장소의 [team/members.conf](team/members.conf)를 복사해 수정
 - 역할 줄을 추가·삭제해 팀원 구성 조정 (예: 작은 수정은 lead·backend·reviewer 3인)
+- 작업 유형별 예시(작은 수정·읽기 전용 조사·설계·리뷰)와 선택 기준: [팀 구성 선택](docs/guides/team-composition.md)
 - 파싱 로직은 `lib/setup-common.sh`에 있어 로직 변경 시 재복사 불필요
 
 ```text

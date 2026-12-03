@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# 작업 유형별 팀 구성 예시(team/examples/*.conf)가 기존 로더에서 계약대로 해석되는지 검증한다.
+# 설치·기동·tmux를 호출하지 않는다. 저장소 team/members.conf는 읽기만 하고 체크섬으로 보존을 확인한다.
+set -euo pipefail
+
+repo_dir="$(cd "$(dirname "$0")/.." && pwd)"
+ex="$repo_dir/team/examples"
+test_dir="$(mktemp -d)"
+trap 'rm -rf "$test_dir"' EXIT
+fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
+before="$(sha256sum "$repo_dir/team/members.conf")"
+
+parse() {
+    # 파일 하나를 로더로 읽어 "세션;역할;공급자;모델;강도" 한 줄로 출력한다(배열은 공백 구분).
+    bash -c 'source "$1/lib/setup-common.sh" && load_team_members "$2" >/dev/null &&
+        printf "%s;%s;%s;%s;%s\n" "$SESSION" "${MEMBER_NAMES[*]}" "${MEMBER_AGENTS[*]}" \
+            "${SPEC_MEMBER_MODELS[*]}" "${SPEC_MEMBER_REASONING_EFFORTS[*]}"' _ "$repo_dir" "$1"
+}
+field() { cut -d';' -f"$1" <<< "$2"; }
+
+# 역할별 공통 모델·강도 계약.
+model_of() { case "$1" in lead) echo claude-sonnet-5-5 ;; architect|reviewer) echo gpt-6.2-sol ;; backend) echo claude-opus-5-5 ;; esac; }
+effort_of() { case "$1" in lead|architect) echo high ;; *) echo medium ;; esac; }
+
+# ── 1. 예시별 세션·파인 순서·모델·강도 ──
+check_example() {
+    # 사용법: check_example <이름> <역할 순서>
+    local name="$1" roles="$2" got want_models="" want_efforts="" want_agents="" r
+    [ -f "$ex/$name.conf" ] || fail "예시 없음: team/examples/$name.conf"
+    got="$(parse "$ex/$name.conf")" || fail "로더가 거부: $name"
+    for r in $roles; do
+        want_models+="$(model_of "$r") "; want_efforts+="$(effort_of "$r") "
+        case "$(model_of "$r")" in claude-*) want_agents+="claude " ;; *) want_agents+="codex " ;; esac
+    done
+    [ "$got" = "team-example-$name;$roles;${want_agents% };${want_models% };${want_efforts% }" ] \
+        || fail "$name 해석 결과: $got"
+}
+check_example small-change "lead backend reviewer"
+check_example read-only "lead backend"
+check_example design-review "lead architect backend reviewer"
+
+# 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
+sessions=""
+for f in "$ex"/*.conf; do
+    got="$(parse "$f")"
+    [ -n "$(field 1 "$got")" ] || fail "빈 SESSION: $f"
+    sessions+="$(field 1 "$got")"$'\n'
+    [ -z "$(tr ' ' '\n' <<< "$(field 2 "$got")" | sort | uniq -d)" ] || fail "중복 역할: $f"
+done
+[ "$(printf '%s' "$sessions" | sort | uniq -d)" = "" ] || fail "예시 세션명 중복"
+[ "$(ls "$ex"/*.conf | wc -l)" -eq 3 ] || fail "예시 수가 계약과 다름"
+
+# ── 2. 프로젝트 우선 선택과 공급자 요구값 (임시 기본 설정·임시 프로젝트) ──
+fake_repo="$test_dir/repo"; mkdir -p "$fake_repo/team"
+printf 'SESSION=default-only\nlead|claude-sonnet-5-5|high\n' > "$fake_repo/team/members.conf"
+default_sum="$(sha256sum "$fake_repo/team/members.conf")"
+load_project() {
+    # 예시를 새 임시 프로젝트의 team/members.conf로 두고 setup_load_team 결과를 출력한다.
+    local project="$test_dir/proj-$1"
+    mkdir -p "$project/team"; cp "$ex/$1.conf" "$project/team/members.conf"
+    (cd "$test_dir" && env -u PROJECT_DIR SCRIPT_DIR="$fake_repo" PROJECT_ARG="$project" bash -c \
+        'source "$1/lib/setup-common.sh" && setup_load_team >/dev/null && echo "$SESSION $NEED_CLAUDE $NEED_CODEX"' _ "$repo_dir")
+}
+[ "$(load_project read-only)" = "team-example-read-only true false" ] || fail "read-only 공급자/우선: $(load_project read-only)"
+[ "$(load_project small-change)" = "team-example-small-change true true" ] || fail "small-change 공급자/우선"
+[ "$(load_project design-review)" = "team-example-design-review true true" ] || fail "design-review 공급자/우선"
+# 프로젝트 파일이 없으면 기본 설정을 읽는다(우선 규칙의 반대쪽).
+mkdir -p "$test_dir/proj-none"
+[ "$(cd "$test_dir" && SCRIPT_DIR="$fake_repo" PROJECT_ARG="$test_dir/proj-none" bash -c \
+    'source "$1/lib/setup-common.sh" && setup_load_team >/dev/null && echo "$SESSION"' _ "$repo_dir")" = default-only ] \
+    || fail "프로젝트 설정이 없을 때 기본값을 읽지 않음"
+[ "$(sha256sum "$fake_repo/team/members.conf")" = "$default_sum" ] || fail "기본 설정이 바뀜"
+
+# 독립 리뷰가 필요한 구성(수정·설계)은 작성자와 다른 reviewer 역할을 갖는다.
+for name in small-change design-review; do
+    grep -qx 'reviewer|gpt-6.2-sol|medium' "$ex/$name.conf" || fail "$name에 독립 reviewer 없음"
+done
+
+# ── 3. 한 요인 비교 입력 ──
+# 모델 비교: 3역할 예시에서 backend 모델 한 줄만 바꾼 사본은 모델 배열의 backend 항목만 달라야 한다.
+sed 's/^backend|claude-opus-5-5|medium$/backend|claude-sonnet-5-5|medium/' "$ex/small-change.conf" > "$test_dir/variant.conf"
+base="$(parse "$ex/small-change.conf")"; variant="$(parse "$test_dir/variant.conf")"
+[ "$(diff <(tr ';' '\n' <<< "$base") <(tr ';' '\n' <<< "$variant") | grep -c '^[<>]')" -eq 2 ] || fail "모델 사본에서 모델 외 항목이 바뀜"
+[ "$(field 4 "$variant")" = "claude-sonnet-5-5 claude-sonnet-5-5 gpt-6.2-sol" ] || fail "모델 사본 모델 배열: $(field 4 "$variant")"
+for i in 1 2 3 5; do [ "$(field "$i" "$base")" = "$(field "$i" "$variant")" ] || fail "모델 사본 필드 $i 변경"; done
+# 구성 비교: 3역할·2역할 예시의 각 역할 행은 4역할 기준의 같은 역할 행과 같다.
+for name in small-change read-only; do
+    while IFS= read -r row; do
+        grep -qxF "$row" "$ex/design-review.conf" || fail "$name 행이 4역할 기준과 다름: $row"
+    done < <(grep -E '^[a-z]+\|' "$ex/$name.conf")
+done
+
+[ "$(sha256sum "$repo_dir/team/members.conf")" = "$before" ] || fail "저장소 team/members.conf가 바뀜"
+echo "PASS: team_profiles_test"
