@@ -73,6 +73,31 @@ if [ -n "$dup_roles" ]; then
     exit 1
 fi
 
+# ── 역할 하나 재기동(선택, bin/team restart-role) ─────────────
+# TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비·재기동한다.
+# 아래 준비·기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다. lead 팀원 표는 전체 명단을 쓴다.
+TEAM_MEMBER_NAMES=("${MEMBER_NAMES[@]}")
+RESTART_ROLE="${TEAM_RESTART_ROLE:-}"
+RESTART_INDEX="" RESTART_PANE=""
+if [ -n "$RESTART_ROLE" ]; then
+    if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
+        echo -e "${RED}❌ 계측 실행에서는 역할 재기동을 지원하지 않습니다.${NC}" >&2
+        exit 1
+    fi
+    for i in "${!MEMBER_NAMES[@]}"; do
+        [ "${MEMBER_NAMES[$i]}" != "$RESTART_ROLE" ] || RESTART_INDEX="$i"
+    done
+    if [ -z "$RESTART_INDEX" ]; then
+        echo -e "${RED}❌ 재기동할 역할 '$RESTART_ROLE'이 $members_file에 없습니다.${NC}" >&2
+        exit 1
+    fi
+    MEMBER_NAMES=("${MEMBER_NAMES[$RESTART_INDEX]}")
+    MEMBER_AGENTS=("${MEMBER_AGENTS[$RESTART_INDEX]}")
+    SPEC_MEMBER_MODELS=("${SPEC_MEMBER_MODELS[$RESTART_INDEX]}")
+    SPEC_MEMBER_REASONING_EFFORTS=("${SPEC_MEMBER_REASONING_EFFORTS[$RESTART_INDEX]}")
+    PANE_COUNT=1
+fi
+
 # ── 기준선 계측(선택) ─────────────────────────────────────
 # TEAM_BASELINE_DIR은 격리 실험에서만 설정한다. 비어 있으면 기존 동작과 환경을 그대로 둔다.
 BASELINE_TOOL="$SCRIPT_DIR/lib/team-baseline.py"
@@ -408,7 +433,9 @@ merge_team_md() {
 role_prompt_content() {
     # 사용법: role_prompt_content <역할 지침 파일> <역할> <작업 디렉터리>
     # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 lead 팀원 표를 붙여 출력한다.
-    local file="$1" role="$2" work_dir="$3" content m
+    local file="$1" role="$2" work_dir="$3" content m names=("${MEMBER_NAMES[@]}")
+    # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
+    [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
     content="$(cat "$file")"
     # 역할 디렉터리를 작업 대상으로 오인하지 않도록 프로젝트 루트를 알린다.
     if [ "$work_dir" != "$PROJECT_DIR" ]; then
@@ -420,9 +447,9 @@ role_prompt_content() {
     fi
     if [ "$role" = "lead" ]; then
         content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
-        for ((m = 0; m < ${#MEMBER_NAMES[@]}; m++)); do
-            [ "${MEMBER_NAMES[$m]}" != "lead" ] || continue
-            content+=$'\n'"| ${MEMBER_NAMES[$m]} | say ${MEMBER_NAMES[$m]} \"...\" |"
+        for ((m = 0; m < ${#names[@]}; m++)); do
+            [ "${names[$m]}" != "lead" ] || continue
+            content+=$'\n'"| ${names[$m]} | say ${names[$m]} \"...\" |"
         done
     fi
     printf '%s' "$content"
@@ -745,6 +772,8 @@ if [ -n "${USED_AGENTS[claude]:-}" ]; then
         echo -e "${GREEN}✅ 로그인 완료${NC}"
     else
         echo -e "${YELLOW}로그인이 필요합니다.${NC}"
+        # 역할 재기동은 다른 파인에서 비대화형으로 불리므로 로그인 대화를 열지 않고 멈춘다(기존 파인은 아직 그대로다).
+        [ -z "$RESTART_ROLE" ] || { echo -e "${RED}❌ Claude 로그인 후 다시 실행하세요.${NC}" >&2; exit 1; }
         echo
         echo "Claude를 실행합니다."
         echo "컨테이너 안에서 /login 을 완료하세요."
@@ -768,6 +797,8 @@ if [ -n "${USED_AGENTS[codex]:-}" ]; then
         echo -e "${GREEN}✅ 로그인 완료${NC}"
     else
         echo -e "${YELLOW}로그인이 필요합니다.${NC}"
+        # 역할 재기동은 다른 파인에서 비대화형으로 불리므로 로그인 대화를 열지 않고 멈춘다(기존 파인은 아직 그대로다).
+        [ -z "$RESTART_ROLE" ] || { echo -e "${RED}❌ Codex 로그인 후 다시 실행하세요.${NC}" >&2; exit 1; }
         echo
         echo "codex login을 실행해 로그인을 완료하세요."
         echo
@@ -808,7 +839,43 @@ replace_existing_session() {
     echo ""
     echo "  🧹 기존 '$SESSION' 세션 종료"
 }
-replace_existing_session || exit 1
+restart_role_pane() {
+    # 역할 재기동: 정확한 이름의 이 프로젝트 세션에서 @role 파인을 찾아 그 파인만 새 셸로 교체한다.
+    # 파인 ID(%N)가 유지되므로 say 큐·상태 키가 그대로 이어진다. 기동 전 메시지가 빈 셸에 입력되지 않도록
+    # busy 마커를 hook으로 두고, 새 에이전트의 SessionStart 훅과 기동 후 drain이 큐를 다시 흘린다.
+    local project state_key
+    project="$(tmux show-options -qv -t "=$SESSION:" @project 2>/dev/null || true)"
+    if [ "$project" != "$PROJECT_DIR" ]; then
+        echo -e "${RED}❌ 이 프로젝트의 세션 '$SESSION'이 실행 중이 아닙니다. 역할 재기동 대신 setup-team.sh로 기동하세요.${NC}" >&2
+        return 1
+    fi
+    local found
+    found="$(tmux list-panes -t "=$SESSION:0" -F '#{pane_index}|#{@role}|#{pane_id}' |
+        awk -F'|' -v r="$RESTART_ROLE" '$2 == r { print $1 "|" $3; exit }')"
+    RESTART_PANE="${found%%|*}"
+    if [ -z "$found" ]; then
+        echo -e "${RED}❌ 세션 '$SESSION'에 역할 '$RESTART_ROLE'의 파인이 없습니다.${NC}" >&2
+        return 1
+    fi
+    # 자기 파인을 교체하면 이 스크립트도 함께 죽어 빈 셸과 낡은 ready 표시만 남는다.
+    if [ "${found#*|}" = "${TMUX_PANE:-}" ]; then
+        echo -e "${RED}❌ '$RESTART_ROLE' 파인 안에서는 자기 자신을 재기동할 수 없습니다. 다른 파인이나 바깥 셸에서 실행하세요.${NC}" >&2
+        return 1
+    fi
+    # 명령 없이 respawn하면 파인의 원래 명령을 다시 띄우므로 기동 때와 같은 기본 셸을 명시한다.
+    tmux respawn-pane -k -t "$SESSION:0.$RESTART_PANE" "$(tmux show-options -gv default-shell)"
+    tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @team_start_state starting
+    tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @model_info "${SPEC_MEMBER_MODELS[0]} ${SPEC_MEMBER_REASONING_EFFORTS[0]:-effort 비어 있음}"
+    state_key="$(pane_state_key "$SESSION:0.$RESTART_PANE")"
+    mkdir -p -m 700 "$BUSY_STATE_DIR"
+    printf '%s\n' hook > "$BUSY_STATE_DIR/$state_key"
+    echo "  🔁 '$RESTART_ROLE' 파인(:0.$RESTART_PANE) 교체 — 다른 파인·세션은 유지"
+}
+if [ -n "$RESTART_ROLE" ]; then
+    restart_role_pane || exit 1
+else
+    replace_existing_session || exit 1
+fi
 
 # 공급자별 준비 결과가 서로 지워지지 않도록 공통 런타임은 한 번만 정리한다.
 TEAM_SKILLS_ROOT="$PROJECT_DIR/.team"
@@ -816,7 +883,12 @@ RUNTIME_DIR="$TEAM_SKILLS_ROOT/_runtime"
 
 reset_generated_team_files() {
     # 런타임과 기록에 일치하는 생성물만 정리한다. 사용자 파일·수정본·설치 캐시는 보존한다.
+    # 역할 재기동은 다른 역할이 실행 중이므로 그 역할의 생성물만 정리하고 공통 런타임은 남긴다.
     local dir name
+    if [ -n "${RESTART_ROLE:-}" ]; then
+        team_owned_clean "$TEAM_SKILLS_ROOT/$RESTART_ROLE"
+        return 0
+    fi
     rm -rf "$RUNTIME_DIR"
     for dir in "$TEAM_SKILLS_ROOT"/*/; do
         [ -d "$dir" ] || continue
@@ -1254,6 +1326,8 @@ create_team_session() {
     fi
 }
 baseline_record preflight_finished outcome=ok
+# 역할 재기동은 기존 세션·레이아웃을 그대로 쓴다(파인 교체와 표시 갱신은 restart_role_pane에서 끝났다).
+if [ -z "$RESTART_ROLE" ]; then
 create_team_session
 tmux set-option -t "$SESSION" @team_runtime_dir "$RUNTIME_DIR"
 
@@ -1282,6 +1356,7 @@ tmux set-option -t "$SESSION" allow-rename off
 tmux set-option -t "$SESSION" mouse on
 
 echo "  ✅ 레이아웃 구성 완료 (${PANE_COUNT} panes)"
+fi
 
 # ── 공통 (Claude·Codex) — 에이전트 자동 실행 ──────────────
 step "공통 (Claude·Codex) — 파인별 에이전트 실행 중 (${used_agents_list})... (병렬, 최대 1분)"
@@ -1297,45 +1372,46 @@ done
 
 start_agent_in_pane() {
     # 파인 하나에 에이전트를 띄우고 보존된 say 큐를 다시 가동한다.
-    local pane="$1" rc=0 baseline_pane
+    # 멤버 순번과 tmux 파인 번호는 역할 재기동에서만 다르다.
+    local pane="$1" rc=0 baseline_pane target="$SESSION:0.${RESTART_PANE:-$1}"
     if [ "${MEMBER_AGENTS[$pane]}" = "claude" ]; then
-        start_claude_in_pane "$SESSION:0.$pane" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
+        start_claude_in_pane "$target" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
     else
-        start_codex_in_pane "$SESSION:0.$pane" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
+        start_codex_in_pane "$target" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
     fi
     # 부모의 순차 wait와 무관하게 역할별 기동 반환 시점을 기록한다.
     if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-        baseline_pane="$(tmux display-message -p -t "$SESSION:0.$pane" '#{session_id}:#{pane_id}' 2>/dev/null || true)"
+        baseline_pane="$(tmux display-message -p -t "$target" '#{session_id}:#{pane_id}' 2>/dev/null || true)"
         baseline_record pane_ready role="${MEMBER_NAMES[$pane]}" provider="${MEMBER_AGENTS[$pane]}" \
             pane_id="$baseline_pane" outcome="$([ "$rc" -eq 0 ] && echo ok || echo failed)"
     fi
     [ "$rc" -eq 0 ] || return "$rc"
 
     # 이전 watcher 종료로 남은 큐도 파인 준비 후 다시 가동한다.
-    "$BIN_DIR/say" --drain "$SESSION:0.$pane"
+    "$BIN_DIR/say" --drain "$target"
 }
 
 # 병렬 출력은 역할별 파일에 모아 순서대로 표시한다. 로그인은 사전 요구사항 단계에서 끝났다.
 start_pids=() start_rcs=() failed_panes=()
 for ((pane = 0; pane < PANE_COUNT; pane++)); do
     # 계측 실행은 파인 출력을 파일에 남기지 않고 pane_ready 상태값으로 대신한다.
-    pane_log="$RUNTIME_DIR/pane-start-$pane.log"; [ -z "${TEAM_BASELINE_DIR:-}" ] || pane_log=/dev/null
+    pane_log="$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"; [ -z "${TEAM_BASELINE_DIR:-}" ] || pane_log=/dev/null
     start_agent_in_pane "$pane" > "$pane_log" 2>&1 &
     start_pids[$pane]=$!
 done
 
 for ((pane = 0; pane < PANE_COUNT; pane++)); do
     wait "${start_pids[$pane]}" && start_rcs[$pane]=0 || start_rcs[$pane]=$?
-    echo -n "  Pane $pane (${MEMBER_NAMES[$pane]}, ${MEMBER_AGENTS[$pane]} · ${SPEC_MEMBER_MODELS[$pane]} · ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}): "
+    echo -n "  Pane ${RESTART_PANE:-$pane} (${MEMBER_NAMES[$pane]}, ${MEMBER_AGENTS[$pane]} · ${SPEC_MEMBER_MODELS[$pane]} · ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}): "
     if [ "${start_rcs[$pane]}" -eq 0 ]; then
-        tmux set-option -p -t "$SESSION:0.$pane" @team_start_state ready || true
+        tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state ready || true
         echo -e "${GREEN}✅ 실행 완료${NC}"
     else
-        tmux set-option -p -t "$SESSION:0.$pane" @team_start_state failed || true
+        tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state failed || true
         echo -e "${RED}❌ 실행 실패 (종료 코드 ${start_rcs[$pane]})${NC}"
         failed_panes+=("${MEMBER_NAMES[$pane]}")
     fi
-    [ -n "${TEAM_BASELINE_DIR:-}" ] || sed 's/^/    /' "$RUNTIME_DIR/pane-start-$pane.log"
+    [ -n "${TEAM_BASELINE_DIR:-}" ] || sed 's/^/    /' "$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"
 done
 
 # ── 완료 ────────────────────────────────────────────────────
@@ -1345,6 +1421,10 @@ done
 if [ ${#failed_panes[@]} -gt 0 ]; then
     echo -e "\n${RED}❌ 기동 실패 파인: ${failed_panes[*]} — tmux attach -t $SESSION 으로 화면을 확인하세요.${NC}" >&2
     exit 1
+fi
+if [ -n "$RESTART_ROLE" ]; then
+    echo -e "\n${GREEN}✅ '$RESTART_ROLE' 재기동 완료 (${MEMBER_AGENTS[0]} · ${SPEC_MEMBER_MODELS[0]})${NC}"
+    exit 0
 fi
 echo -e "\n${GREEN}"
 echo "  ╔══════════════════════════════════════╗"

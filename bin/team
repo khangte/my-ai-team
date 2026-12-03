@@ -4,11 +4,12 @@ set -eo pipefail
 usage() {
     echo '사용법: team doctor [프로젝트_경로] | team status [--watch] [프로젝트_경로]'
     echo '        team failures [프로젝트_경로] | team retry <실패_ID> [프로젝트_경로]'
+    echo '        team restart-role <역할> [claude-*|gpt-* 모델] [프로젝트_경로]'
 }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    doctor|status|failures|retry) action="$1"; shift ;;
+    doctor|status|failures|retry|restart-role) action="$1"; shift ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -16,6 +17,14 @@ if [ "$action" = retry ]; then
     failure_id="${1:-}"
     [[ "$failure_id" =~ ^[0-9a-f]{16}$ ]] || { usage >&2; exit 2; }
     shift
+fi
+
+if [ "$action" = restart-role ]; then
+    restart_role="${1:-}" restart_model=""
+    [ -n "$restart_role" ] && [[ "$restart_role" != -* ]] || { usage >&2; exit 2; }
+    shift
+    # 모델은 공급자 접두사로 경로와 구분한다.
+    case "${1:-}" in claude-*|gpt-*) restart_model="$1"; shift ;; esac
 fi
 
 watch=false
@@ -210,6 +219,56 @@ if [ "$action" = failures ] || [ "$action" = retry ]; then
     export SAY_BUSY_DIR="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
     export SAY_REPORT_DIR="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
     exec "$SCRIPT_DIR/bin/say" "$SESSION:0.$pane_index" "$message"
+fi
+
+if [ "$action" = restart-role ]; then
+    # 한 역할의 파인만 교체해 재기동한다. 세션·다른 파인은 건드리지 않는다.
+    grep -qxF -- "$restart_role" <<< "$(printf '%s\n' "${MEMBER_NAMES[@]}")" \
+        || { echo "팀 구성에 없는 역할입니다. $restart_role" >&2; exit 2; }
+    load_session || exit 1
+    grep -qxF -- "$restart_role" <<< "$(tmux list-panes -t "$target:0" -F '#{@role}')" \
+        || { echo "세션 $SESSION에 역할 $restart_role의 파인이 없습니다." >&2; exit 1; }
+    if [ -n "$restart_model" ]; then
+        conf="$PROJECT_DIR/team/members.conf"
+        # 저장소 기본 설정은 다른 프로젝트도 읽으므로 프로젝트 파일이 있을 때만 바꾼다.
+        [ -f "$conf" ] || { echo "프로젝트 team/members.conf가 없어 모델을 바꿀 수 없습니다. $conf" >&2; exit 1; }
+        tmp="$(mktemp "$conf.XXXXXX")"
+        # 대상 역할 줄의 모델 칸만 바꾸고 effort·주석·다른 줄·줄 끝(CRLF)은 그대로 둔다.
+        awk -v r="$restart_role" -v m="$restart_model" '
+            !done {
+                line = $0; cr = ""
+                if (sub(/\r$/, "", line)) cr = "\r"
+                t = line; gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+                if (t !~ /^#/ && index(t, r "|") == 1) {
+                    split(t, f, "|")
+                    print r "|" m "|" f[3] cr; done = 1; next
+                }
+            }
+            { print }' "$conf" > "$tmp"
+        # 바꾼 파일이 로더 계약을 지키는지 먼저 확인하고, 원본 권한을 유지하도록 내용만 덮어쓴다.
+        if ! (load_team_members "$tmp" >/dev/null); then
+            rm -f "$tmp"; echo "바꾼 팀 구성이 형식 검사를 통과하지 못했습니다. $conf는 그대로입니다." >&2; exit 2
+        fi
+        # 재기동이 실패하면 파인 상태와 설정이 어긋나지 않도록 원본을 되돌린다.
+        conf_backup="$(mktemp "$conf.bak.XXXXXX")"
+        cat "$conf" > "$conf_backup"
+        cat "$tmp" > "$conf"; rm -f "$tmp"
+        echo "team/members.conf의 $restart_role 줄을 $restart_model로 바꿨습니다."
+    fi
+    # 실행 중 세션의 say 상태 경로를 그대로 써야 큐·busy 마커가 이어진다.
+    export SAY_QUEUE_DIR="$queue_dir"
+    export SAY_BUSY_DIR="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
+    export SAY_REPORT_DIR="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
+    restart_rc=0
+    TEAM_RESTART_ROLE="$restart_role" bash "$SCRIPT_DIR/setup-team.sh" "$PROJECT_DIR" || restart_rc=$?
+    if [ -n "${conf_backup:-}" ]; then
+        if [ "$restart_rc" -ne 0 ]; then
+            cat "$conf_backup" > "$conf"
+            echo "재기동이 실패해 team/members.conf를 원래 모델로 되돌렸습니다." >&2
+        fi
+        rm -f "$conf_backup"
+    fi
+    exit "$restart_rc"
 fi
 
 if [ "$watch" = false ]; then
