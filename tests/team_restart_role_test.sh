@@ -95,6 +95,7 @@ old="$(grep '|architect$' <<< "$before")" new="$(grep '|architect$' <<< "$after"
 [ "$(cut -d'|' -f1,2 <<< "$old")" = "$(cut -d'|' -f1,2 <<< "$new")" ] || fail "대상 파인 번호·ID가 바뀜"
 [ "$(cut -d'|' -f3 <<< "$old")" != "$(cut -d'|' -f3 <<< "$new")" ] || fail "대상 파인 프로세스가 교체되지 않음"
 [ "$(tmux show-options -pqv -t rr-test:0.1 @model_info)" = "claude-sonnet-5-5 high" ] || fail "@model_info 미갱신"
+[ "$(tmux show-options -pqv -t rr-test:0.1 @team_receipt)" = 1 ] && [ -z "$(tmux show-options -pqv -t rr-test:0.2 @team_receipt)" ] || fail "@team_receipt 표시가 재기동 파인에만 붙지 않음"
 [ "$(tmux show-options -pqv -t rr-test:0.1 @team_start_state)" = ready ] || fail "@team_start_state 미갱신"
 for i in 0 2 3; do [ "$(tmux show-options -pqv -t "rr-test:0.$i" @model_info)" = old ] || fail "다른 파인 표시가 바뀜: $i"; done
 # 새 공급자(claude 대역)가 지정 모델·effort로 대상 파인에서 떴고, codex는 호출되지 않았다.

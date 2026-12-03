@@ -116,15 +116,16 @@ tmux kill-session -t team1                    # 종료
 
 ```bash
 ./bin/team doctor            # 팀 구성·필수 도구·공급자 인증 점검 (실행 중이면 파인 상태 포함)
-./bin/team status            # 역할별 모델·기동 상태·대기 메시지 수/지연·시작 훅 관측 여부
+./bin/team status            # 역할별 모델·기동 상태·대기 메시지 수/지연·최근 전달 수신 상태·시작 훅 관측 여부
 ./bin/team status --watch    # 2초마다 갱신, Ctrl+C로 종료
-./bin/team failures          # 전송 실패로 큐에서 빠진 메시지 목록
+./bin/team failures          # 전송 실패로 큐에서 빠진 메시지 목록(이유·재제출 여부)
 ./bin/team retry <실패_ID>    # 실패 메시지 재제출
 ./bin/team restart-role <역할> [모델] [경로]   # 그 역할 파인만 재기동(세션·다른 파인 유지)
 ```
 
 - 팀 파인 안에서는 `team`이 PATH에 등록됨
-- 같은 실패 ID를 다시 `retry`하면 메시지가 중복 제출됨
+- 같은 실패 ID는 한 번만 재제출된다. 다시 `retry`하면 거절하고 앞서 만든 새 요청 ID를 보여 준다. 재제출이 실패하면 다시 시도할 수 있다
+- 수신 상태(`제출 추정`·`수신 확인`·`수신 미확인`)는 역할마다 마지막 전달 한 건 기준이다. 정의: [패널 메시징 가이드](docs/guides/pane-messaging.md#수신-상태)
 - `restart-role`에 모델(`claude-*`·`gpt-*`)을 주면 프로젝트 `team/members.conf`의 그 역할 줄 모델만 바꾸고 새 공급자로 재기동한다(예: Codex 한도 시 Claude로 전환). 프로젝트 파일이 없으면 거부하고, 재기동이 실패하면 원래 모델로 되돌린다. 자기 파인은 재기동할 수 없다
 
 ### 패널 간 메시지

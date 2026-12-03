@@ -514,6 +514,18 @@ for ev, subs in need.items():
         assert sub in c, (ev, sub)
     assert "queue" not in c.replace("--drain-one", "") or ev == "Stop", ev
     assert "/tmp/team" not in c, ev
+# 수신 확인 훅은 계측 여부와 무관하게 UserPromptSubmit에 있고 같은 busy 경로를 쓴다.
+c = cmds("UserPromptSubmit")
+assert "team-receipt.py' confirm '/state/o'\\''wner/busy'" in c, c
+assert "SessionEnd" not in d, "SessionEnd 훅이 있으면 /exit 뒤 큐가 셸 명령으로 입력된다"
+if sys.argv[2] == "claude":
+    # API 오류·한도로 끝난 턴도 Stop과 같은 정리·drain을 거친다.
+    stop = [h["command"] for g in d["Stop"] for h in g["hooks"]][-1]
+    assert stop in [h["command"] for g in d.get("StopFailure", []) for h in g["hooks"]], "StopFailure에 Stop 명령 없음"
+else:
+    c = cmds("Interrupt")
+    assert "rm -f '/state/o'\\''wner/busy/" in c and "--drain-one" in c, c
+    assert "s:lead" not in c, "Interrupt가 미보고 신호를 보냄"
 PY
 }
 check_hook_state_paths "$RUNTIME_DIR/dev.settings.json"

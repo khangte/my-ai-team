@@ -18,6 +18,7 @@ case "$1" in
             '#{pane_dead}') printf '%s\n' "${FAKE_PANE_DEAD:-0}" ;;
             '#{@project}') printf '%s\n' "${FAKE_PROJECT:-}" ;;
             '#{@role}') printf '%s\n' "${FAKE_ROLE:-}" ;;
+            '#{pane_pid}') printf '%s\n' "${FAKE_PANE_PID:-4242}" ;;
         esac
         ;;
     capture-pane)
@@ -295,3 +296,67 @@ printf '%s\n' 'preserve after pane exit' > "$SAY_QUEUE_DIR/demo_0_1"
 FAKE_PANE_DEAD=1 FAKE_TMUX_STATE='$7:%34' timeout 5s "$repo_dir/bin/say" --drain-one demo:0.1
 test "$(cat "$SAY_QUEUE_DIR/demo_0_1")" = 'preserve after pane exit'
 if grep -q 'preserve after pane exit' "$FAKE_TMUX_LOG"; then exit 1; fi
+
+# ── 수신 상태·복구 (Phase 1) ─────────────────────────────────
+journal="$SAY_QUEUE_DIR/failures.jsonl"; rm -f "$journal" "$SAY_QUEUE_DIR/demo_0_1"
+q="$SAY_QUEUE_DIR/demo_0_1"
+field() { python3 -I -c 'import json,sys; print([json.loads(l) for l in open(sys.argv[1]) if json.loads(l).get("message_id")==sys.argv[2]][int(sys.argv[3])].get(sys.argv[4]))' "$journal" "$1" "$2" "$3"; }
+count_id() { grep -c "\"message_id\": \"$1\"" "$journal" 2>/dev/null || true; }
+
+# ① 즉시 전송은 send-keys 전에 .pending(id·대상 역할·세대)을 남긴다. ③ SAY_MESSAGE_ID를 그대로 쓴다.
+FAKE_ROLE=backend FAKE_PANE_PID=777 SAY_MESSAGE_ID=0123456789abcdef FAKE_TMUX_STATE='$7:%50' \
+    "$repo_dir/bin/say" demo:0.1 'receipt pending message'
+read -r p_id p_from p_to p_gen p_sha p_epoch < "$SAY_BUSY_DIR/_7__50.pending"
+[ "$p_id" = 0123456789abcdef ] && [ "$p_to" = backend ] && [ "$p_gen" = 777 ] && [[ "$p_sha" =~ ^[0-9a-f]{64}$ ]] \
+    || { echo "① .pending 내용 불일치: $p_id $p_from $p_to $p_gen"; exit 1; }
+test "$(stat -c %a "$SAY_BUSY_DIR/_7__50.pending")" = 600
+# ③ 형식이 다른 SAY_MESSAGE_ID는 큐 줄 형식을 깨므로 거부한다.
+if SAY_MESSAGE_ID='bad id' FAKE_TMUX_STATE='$7:%49' "$repo_dir/bin/say" demo:0.1 'bad id message' 2>/dev/null; then
+    echo '③ 잘못된 SAY_MESSAGE_ID가 통과함'; exit 1
+fi
+
+# ② 입력창 잔류(rc 2)면 .pending을 지운다.
+if FAKE_CAPTURE_SCREEN='> sticky receipt message' SAY_NOWAIT=1 FAKE_TMUX_STATE='$7:%51' \
+    "$repo_dir/bin/say" demo:0.1 'sticky receipt message' 2>/dev/null; then echo '② 잔류가 성공으로 처리됨'; exit 1; fi
+test ! -e "$SAY_BUSY_DIR/_7__51.pending" || { echo '② 잔류 뒤 .pending이 남음'; exit 1; }
+
+# ④ 큐에 넣는 줄은 id·역할·프로젝트·본문 4칸이다. 살아 있는 owner 락으로 watcher 기동을 막는다.
+mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+printf '%s\n' hook > "$SAY_BUSY_DIR/_7__52"
+FAKE_ROLE=reviewer FAKE_PROJECT=/p SAY_MESSAGE_ID=00000000000000a4 FAKE_TMUX_STATE='$7:%52' \
+    "$repo_dir/bin/say" demo:0.1 'queued four field' 2> "$test_dir/enq.err"
+[ "$(cat "$q")" = $'00000000000000a4\treviewer\t/p\tqueued four field' ] || { echo "④ 큐 줄 형식 불일치: $(cat -A "$q")"; exit 1; }
+grep -q 00000000000000a4 "$test_dir/enq.err" || { echo '④ 안내문에 id 없음'; exit 1; }
+rm -rf "$q" "$q.lock"
+
+# ⑤ 기존 형식(본문만) 줄은 그대로 전달하고 새 id로 제출 기록을 남긴다.
+printf '%s\n' 'legacy line body' > "$q"
+FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q -- '-l -- legacy line body$' "$FAKE_TMUX_LOG" || { echo '⑤ 기존 형식 줄 전달 실패'; exit 1; }
+read -r p_id _ p_to _ < "$SAY_BUSY_DIR/_7__53.pending"
+[[ "$p_id" =~ ^[0-9a-f]{16}$ ]] && [ "$p_to" = backend ] || { echo "⑤ 기존 형식 제출 기록 불일치: $p_id $p_to"; exit 1; }
+test ! -s "$q"
+
+# ⑥ 큐 줄 역할 ≠ 파인 역할이면 보내지 않고 원래 역할로 실패 기록, 뒤 줄은 전달한다. ⑦ 프로젝트도 같다.
+for c in 'role_changed:aaaaaaaaaaaaaaaa:reviewer:/p:for reviewer only' 'project_changed:cccccccccccccccc:backend:/other:for other project'; do
+    IFS=: read -r reason mid role proj body <<< "$c"
+    printf '%s\t%s\t%s\t%s\n' "$mid" "$role" "$proj" "$body" "bbbbbbbbbbbbbbbb" backend /p "after $reason ok" > "$q"
+    FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE="\$7:%5${#reason}" "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+    ! grep -q -- "$body" "$FAKE_TMUX_LOG" || { echo "$reason: 다른 대상의 본문이 전송됨"; exit 1; }
+    grep -q -- "-l -- after $reason ok" "$FAKE_TMUX_LOG" || { echo "$reason: 뒤 줄이 전달되지 않음"; exit 1; }
+    [ "$(count_id "$mid")" = 1 ] && [ "$(field "$mid" 0 reason)" = "$reason" ] && [ "$(field "$mid" 0 role)" = "$role" ] \
+        && [ "$(field "$mid" 0 attempts)" = 0 ] && [ "$(field "$mid" 0 project)" = "$proj" ] \
+        || { echo "$reason: 실패 기록 불일치: $(cat "$journal")"; exit 1; }
+    test ! -s "$q" || { echo "$reason: 큐가 비지 않음"; exit 1; }
+    rm -f "$SAY_BUSY_DIR"/_7__5*
+done
+
+# ⑧ 3회 실패한 항목은 같은 message_id로 실패 기록이 정확히 1건, attempts=3이다.
+printf '%s\t%s\t%s\t%s\n' dddddddddddddddd backend /p 'sticky four field body' > "$q"
+FAKE_CAPTURE_SCREEN='› sticky four field body' FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%58' \
+    timeout 15s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+[ "$(count_id dddddddddddddddd)" = 1 ] && [ "$(field dddddddddddddddd 0 attempts)" = 3 ] \
+    && [ "$(field dddddddddddddddd 0 reason)" = retries_exhausted ] || { echo "⑧ 실패 기록 불일치: $(cat "$journal")"; exit 1; }
+test ! -e "$SAY_BUSY_DIR/_7__58.pending" || { echo '⑧ 실패 뒤 .pending이 남음'; exit 1; }
+
+echo 'say receipt tests passed'

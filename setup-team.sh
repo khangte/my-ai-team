@@ -293,6 +293,8 @@ stop_hook_cmd_for_role() {
     local drain_inner
     drain_inner="export PATH=$(shell_quote "${TEAM_PATH:-$PATH}"); $(say_state_exports); sleep 1; $(shell_quote "$BIN_DIR/say") --drain-one $(shell_quote "${SESSION}:0.${pane_id#*.}")"
     local drain_cmd="tmux run-shell -b $(shell_quote "$drain_inner")"
+    # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
+    STOP_DRAIN_CMD="$drain_cmd"
     if [ "$role" = "lead" ]; then
         STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
     else
@@ -494,6 +496,9 @@ start_claude_in_pane() {
     # /clear·/compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
     busy_clear="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
+    # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
+    local receipt_cmd
+    receipt_cmd="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
 
     # 활성화할 플러그인을 "plugin<TAB>마켓플레이스 리포"로 넘긴다. 출처도 전달해야 플러그인을 찾는다.
     local plugin plugin_specs=()
@@ -512,6 +517,7 @@ start_claude_in_pane() {
     local settings_file="$RUNTIME_DIR/${role}.settings.json"
     SETTINGS_ROLE="$role" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
     SETTINGS_BUSY_START="$busy_start" SETTINGS_BUSY_CLEAR="$busy_clear" SETTINGS_PLAYWRIGHT="$playwright" \
+    SETTINGS_RECEIPT_CMD="$receipt_cmd" \
     SETTINGS_BASELINE_CMD="$(baseline_hook_cmd "$role" claude "$pane")" \
         python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
 import json
@@ -541,12 +547,12 @@ settings = {
         "Stop": recorder + [hook(env["SETTINGS_STOP_CMD"])],
         # 로깅은 rtk 훅과 별도 matcher로 둔다.
         "PreToolUse": [hook("rtk hook claude", "Bash")] + tool_log,
-        "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"])],
+        "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"]), hook(env["SETTINGS_RECEIPT_CMD"])],
         "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])] + recorder,
+        # API 오류·한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 lead에 미보고 신호가 간다.
+        "StopFailure": recorder + [hook(env["SETTINGS_STOP_CMD"])],
         },
     }
-if rec:
-    settings["hooks"]["StopFailure"] = recorder
 if env["SETTINGS_PLAYWRIGHT"]:
     settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
     settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
@@ -604,11 +610,14 @@ write_codex_role_agents() {
     # 공통 Stop 로직을 사용하고 로컬 훅 신뢰 승인은 기동 시 처리한다.
     [ -n "$pane_id" ] || return 0
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
-    local log_cmd hooks_json
+    local log_cmd hooks_json busy_clear
+    busy_clear="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
     log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR") --quiet"
     # 턴 시작에 busy 마커를 만들고 보고 마커를 비운다(Claude와 동일). 직접 입력한 턴도 busy로 잡힌다. 직렬화는 python3 json에 맡긴다.
     hooks_json="$(HOOKS_LOG_CMD="$log_cmd" HOOKS_STOP_CMD="$STOP_HOOK_CMD" \
-        HOOKS_BUSY_CLEAR="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")" \
+        HOOKS_BUSY_CLEAR="$busy_clear" \
+        HOOKS_RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")" \
+        HOOKS_INTERRUPT_CMD="$busy_clear; $STOP_DRAIN_CMD" \
         HOOKS_BASELINE_CMD="$(baseline_hook_cmd "$role" codex "$SESSION:$pane_id")" \
         HOOKS_BUSY_START="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")" \
         python3 -I - <<'PY'
@@ -626,9 +635,11 @@ env = os.environ
 log = hook(env["HOOKS_LOG_CMD"])
 hooks = {
     "SessionStart": [hook(env["HOOKS_BUSY_CLEAR"], "startup|resume|clear|compact")],
-    "UserPromptSubmit": [log, hook(env["HOOKS_BUSY_START"])],
+    "UserPromptSubmit": [log, hook(env["HOOKS_BUSY_START"]), hook(env["HOOKS_RECEIPT_CMD"])],
     "PreToolUse": [log],
     "Stop": [hook(env["HOOKS_STOP_CMD"])],
+    # 사용자 중단은 Stop 없이 끝난다. 사용자가 파인 앞에 있으므로 미보고 신호 없이 busy만 풀고 큐를 흘린다.
+    "Interrupt": [hook(env["HOOKS_INTERRUPT_CMD"])],
     }
 # 계측 실행은 원문 로깅을 recorder로 바꾸고 busy·report·drain은 유지한다(Claude와 동일).
 rec = env["HOOKS_BASELINE_CMD"]
@@ -639,7 +650,7 @@ if rec:
     hooks["SessionStart"].append(hook(rec, "startup|resume|clear|compact"))
     # 모델 요청 시도별 토큰과 사용자 중단은 Codex만 훅으로 준다.
     hooks["PostModelRequest"] = [hook(rec)]
-    hooks["Interrupt"] = [hook(rec)]
+    hooks["Interrupt"].insert(0, hook(rec))
 json.dump({"hooks": hooks}, sys.stdout)
 PY
 )"
@@ -1405,6 +1416,8 @@ for ((pane = 0; pane < PANE_COUNT; pane++)); do
     echo -n "  Pane ${RESTART_PANE:-$pane} (${MEMBER_NAMES[$pane]}, ${MEMBER_AGENTS[$pane]} · ${SPEC_MEMBER_MODELS[$pane]} · ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}): "
     if [ "${start_rcs[$pane]}" -eq 0 ]; then
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state ready || true
+        # 수신 확인 훅을 받은 파인 표시. team status는 이 표시가 없는 파인의 수신 상태를 미지원으로 보여 준다.
+        tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_receipt 1 || true
         echo -e "${GREEN}✅ 실행 완료${NC}"
     else
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state failed || true

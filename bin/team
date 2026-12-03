@@ -110,19 +110,40 @@ failure_journal() {
     python3 "$SCRIPT_DIR/lib/team-failures.py" "$1" "$queue_dir/failures.jsonl" "$PROJECT_DIR" "$SESSION" "${@:2}"
 }
 
+# 제출 뒤 이 시간 안에 수신 확인이 없어도 아직 미확인으로 보지 않는다. bin/say의 STARTUP_GRACE와 같아야 한다.
+RECEIPT_GRACE=45
+
+receipt_status() {
+    # 사용법: receipt_status <busy 파일 경로> <현재 pane_pid> <@team_receipt> — 마지막 전달 한 건의 수신 상태를 출력한다.
+    local base="$1" pane_pid="$2" supported="$3" id gen epoch
+    if [ -z "$supported" ]; then
+        printf ' · 수신 확인 미지원(재기동 후 표시)'
+    elif read -r id _ _ gen _ epoch 2>/dev/null < "$base.pending"; then
+        if [ "$gen" != "$pane_pid" ]; then
+            printf ' · 최근 %s 수신 미확인(파인 교체)' "$id"
+        elif [ "$(( $(date +%s) - epoch ))" -lt "$RECEIPT_GRACE" ]; then
+            printf ' · 최근 %s 제출 추정' "$id"
+        else
+            printf ' · 최근 %s 수신 미확인 — 파인 화면 확인' "$id"
+        fi
+    elif read -r id _ 2>/dev/null < "$base.received"; then
+        printf ' · 최근 %s 수신 확인' "$id"
+    fi
+}
+
 show_status() {
-    local panes pane role model dead startup key busy_key state queue count i hook delay
+    local panes pane role model dead startup key busy_key pane_pid receipt_flag state queue count i hook delay
     local queue_dir busy_dir runtime_dir summary failed_role failed_count failed_at
     load_session || return 1
     summary="$(failure_journal summary)" || return 1
     busy_dir="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
     runtime_dir="$(tmux show-options -qv -t "$target" @team_runtime_dir)" || return 1
-    panes="$(tmux list-panes -s -t "$target" -F '#{pane_id}|#{@role}|#{@model_info}|#{pane_dead}|#{@team_start_state}|#{session_name}:#{window_index}.#{pane_index}|#{session_id}:#{pane_id}')" || return 1
+    panes="$(tmux list-panes -s -t "$target" -F '#{pane_id}|#{@role}|#{@model_info}|#{pane_dead}|#{@team_start_state}|#{session_name}:#{window_index}.#{pane_index}|#{session_id}:#{pane_id}|#{pane_pid}|#{@team_receipt}')" || return 1
     printf '세션 %s · %s\n' "$SESSION" "$PROJECT_DIR"
     local result=0
     for i in "${!MEMBER_NAMES[@]}"; do
         local found=false
-        while IFS='|' read -r pane role model dead startup key busy_key; do
+        while IFS='|' read -r pane role model dead startup key busy_key pane_pid receipt_flag; do
             [ "$role" = "${MEMBER_NAMES[$i]}" ] || continue
             found=true
             if [ "$dead" = 1 ]; then
@@ -151,7 +172,8 @@ show_status() {
             if [ "$count" -gt 0 ] && [ -f "$queue.delayed" ]; then
                 delay=' (전송 지연)'
             fi
-            printf '%s · %s · %s · 대기 %d건%s · %s\n' "$role" "$model" "$state" "$count" "$delay" "$hook"
+            printf '%s · %s · %s · 대기 %d건%s%s · %s\n' "$role" "$model" "$state" "$count" "$delay" \
+                "$(receipt_status "$busy_dir/${busy_key//[^0-9A-Za-z]/_}" "$pane_pid" "$receipt_flag")" "$hook"
             while IFS=$'\t' read -r failed_role failed_count failed_at; do
                 [ "$failed_role" = "$role" ] || continue
                 printf '  전송 실패 %d건 · 최근 %s\n' "$failed_count" "$failed_at"
@@ -218,7 +240,26 @@ if [ "$action" = failures ] || [ "$action" = retry ]; then
     export SAY_QUEUE_DIR="$queue_dir"
     export SAY_BUSY_DIR="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
     export SAY_REPORT_DIR="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
-    exec "$SCRIPT_DIR/bin/say" "$SESSION:0.$pane_index" "$message"
+    # 표식을 먼저 선점해 같은 실패를 두 번 재제출하지 않는다. 동시에 실행해도 하나만 선점한다.
+    new_id="$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')"
+    claim_rc=0
+    claimed="$(failure_journal claim "$failure_id" "$new_id" 2>&1)" || claim_rc=$?
+    if [ "$claim_rc" -eq 3 ]; then
+        echo "이미 재제출됨: $failure_id → $claimed" >&2
+        exit 1
+    elif [ "$claim_rc" -ne 0 ]; then
+        echo "$claimed" >&2
+        exit "$claim_rc"
+    fi
+    say_rc=0
+    SAY_MESSAGE_ID="$new_id" "$SCRIPT_DIR/bin/say" "$SESSION:0.$pane_index" "$message" || say_rc=$?
+    if [ "$say_rc" -ne 0 ]; then
+        failure_journal unclaim "$failure_id"
+        exit "$say_rc"
+    fi
+    # 이후 새 요청이 실패하면 새 실패 ID로 따로 기록된다.
+    echo "재제출 $failure_id → 새 요청 $new_id"
+    exit 0
 fi
 
 if [ "$action" = restart-role ]; then
