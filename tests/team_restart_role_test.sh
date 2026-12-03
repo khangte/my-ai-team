@@ -28,7 +28,16 @@ echo "claude $*" >> "$STUB_MARK"
 case "$*" in *--model*) echo '? for shortcuts'; exec sleep 600 ;; esac
 exit 0
 EOF
-for n in codex npx git bun; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_MARK"\nexit 97\n' "$n" > "$HOME/.local/bin/$n"; done
+# codex는 $STUB_MARK.codex-ok가 있을 때만 입력 화면을 띄우고 대기한다. $STUB_MARK.codex-fail이면 기동 화면 없이 끝난다. 실제 Codex처럼 첫 프롬프트 전에는 훅을 돌리지 않는다.
+# 파인 셸은 tmux 서버 환경을 받으므로 환경 변수 대신 표시 파일로 켠다.
+cat > "$HOME/.local/bin/codex" <<'EOF'
+#!/bin/bash
+echo "codex $*" >> "$STUB_MARK"
+[ -e "$STUB_MARK.codex-ok" ] || exit 97
+case "$*" in *--model*) [ ! -e "$STUB_MARK.codex-fail" ] || exit 1; echo '› Ask Codex to do anything'; exec sleep 600 ;; esac
+exit 0
+EOF
+for n in npx git bun; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_MARK"\nexit 97\n' "$n" > "$HOME/.local/bin/$n"; done
 printf '#!/bin/bash\nexit 0\n' > "$HOME/.local/bin/rtk"
 chmod +x "$HOME/.local/bin"/*
 
@@ -110,9 +119,9 @@ grep -q $'^reviewer|gpt-6.2-sol|medium\r$' "$p/team/members.conf" || fail "CRLF 
 # 역할 준비물: 지침·설정 파일과 역할 cwd가 생기고, 훅은 실행 중 세션의 상태 경로를 쓴다.
 [ -s "$p/.team/_runtime/architect.prompt.md" ] && [ -d "$p/.team/architect/.claude/skills" ] || fail "역할 준비물 누락"
 grep -qF "$t/state/busy" "$p/.team/_runtime/architect.settings.json" || fail "훅이 세션 상태 경로를 쓰지 않음"
-# 기동 전 메시지가 빈 셸에 입력되지 않도록 대상 파인을 busy(hook)로 막아 두었다(실제 에이전트는 SessionStart 훅이 지운다).
+# 기동 전 메시지가 빈 셸에 입력되지 않도록 대상 파인을 기동 유예(start) busy로 막아 두었다.
 key="$(tmux display-message -p -t rr-test:0.1 '#{session_id}:#{pane_id}')"
-grep -qx hook "$t/state/busy/${key//[^0-9A-Za-z]/_}" || fail "대상 파인 busy 차단 없음"
+grep -qx start "$t/state/busy/${key//[^0-9A-Za-z]/_}" || fail "대상 파인 busy 차단 없음"
 # 다른 역할의 생성물은 정리되지 않았다.
 [ "$(cat "$p/.team/_runtime/backend.prompt.md")" = keep ] && [ -L "$p/.team/backend/.claude/skills/x" ] || fail "다른 역할 생성물이 지워짐"
 
@@ -123,6 +132,30 @@ out="$(run_team restart-role lead "$p")" || fail "모델 없는 재기동 실패
 [ "$(grep -v '|lead$' <<< "$(panes)")" = "$(grep -v '|lead$' <<< "$after")" ] || fail "lead 재기동이 다른 파인을 바꿈"
 # lead 지침의 팀원 표는 좁힌 배열이 아니라 전체 명단으로 만든다.
 grep -q '| reviewer | say reviewer' "$p/.team/_runtime/lead.prompt.md" || fail "lead 팀원 표가 전체 명단이 아님"
+
+# ── 4. Codex 재기동: 기동 실패 파인은 유예가 지나도 큐를 보존하고, 성공하면 SessionStart 없이도 유예 뒤 큐가 흐른다 ──
+touch "$STUB_MARK.codex-ok" "$STUB_MARK.codex-fail"
+qf="$t/state/queue/rr_test_0_3"
+out="$(run_team restart-role reviewer "$p")" && fail "Codex 기동 실패가 성공으로 끝남"
+[ "$(tmux show-options -pqv -t rr-test:0.3 @team_start_state)" = failed ] || fail "기동 실패 파인이 failed가 아님"
+key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
+touch -d '-60 seconds' "$t/state/busy/$key"
+printf '%s\t%s\t%s\t%s\n' 1111111111111111 reviewer "$(realpath "$p")" 'queued while codex started' > "$qf"
+timeout 20 "$repo_dir/bin/say" --drain-one rr-test:0.3 > /dev/null 2>&1
+grep -q 'queued while codex started' "$qf" || fail "기동 실패 파인에서 큐 항목이 소비됨"
+! tmux capture-pane -p -t rr-test:0.3 | grep -qF 'queued while codex started' || fail "기동 실패 파인 셸에 입력됨"
+rm -f "$STUB_MARK.codex-fail"
+out="$(run_team restart-role reviewer "$p")" || fail "Codex 재기동 실패: $out"
+grep -q -- '^codex .*--model gpt-6.2-sol' "$STUB_MARK" || fail "codex 기동 인자 없음: $(cat "$STUB_MARK")"
+key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
+grep -qx start "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 없음: $(cat "$t/state/busy/$key" 2>/dev/null)"
+# STARTUP_GRACE(45초)가 지난 것으로 만든다. hook 표시였다면 Stop 없이 영원히 busy로 남는다.
+touch -d '-60 seconds' "$t/state/busy/$key"
+# 남은 항목은 재기동 뒤 drain이 띄운 watcher가 유예 만료 후 보낸다(watcher가 있으면 --drain-one은 물러난다).
+timeout 20 "$repo_dir/bin/say" --drain-one rr-test:0.3 > /dev/null 2>&1
+for _ in $(seq 1 100); do [ -s "$qf" ] || [ -e "$qf.lock" ] || break; sleep 0.2; done
+[ ! -s "$qf" ] || fail "기동 유예 뒤에도 Codex 파인 큐가 막힘: $(cat "$qf")"
+tmux capture-pane -p -t rr-test:0.3 | grep -qF 'queued while codex started' || fail "Codex 파인에 큐 항목이 입력되지 않음"
 
 [ "$(sha256sum "$repo_dir/team/members.conf")" = "$repo_conf_before" ] || fail "저장소 team/members.conf가 바뀜"
 echo "PASS: team_restart_role_test"

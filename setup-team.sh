@@ -886,7 +886,8 @@ replace_existing_session() {
 restart_role_pane() {
     # 역할 재기동: 정확한 이름의 이 프로젝트 세션에서 @role 파인을 찾아 그 파인만 새 셸로 교체한다.
     # 파인 ID(%N)가 유지되므로 say 큐·상태 키가 그대로 이어진다. 기동 전 메시지가 빈 셸에 입력되지 않도록
-    # busy 마커를 hook으로 두고, 새 에이전트의 SessionStart 훅과 기동 후 drain이 큐를 다시 흘린다.
+    # busy 마커를 start로 두고, 새 에이전트의 SessionStart 훅과 기동 후 drain이 큐를 다시 흘린다.
+    # hook이 아닌 값이라 say의 STARTUP_GRACE가 지나면 풀린다. Codex는 첫 프롬프트 전까지 SessionStart가 없다.
     local project state_key
     project="$(tmux show-options -qv -t "=$SESSION:" @project 2>/dev/null || true)"
     if [ "$project" != "$PROJECT_DIR" ]; then
@@ -912,7 +913,7 @@ restart_role_pane() {
     tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @model_info "${SPEC_MEMBER_MODELS[0]} ${SPEC_MEMBER_REASONING_EFFORTS[0]:-effort 비어 있음}"
     state_key="$(pane_state_key "$SESSION:0.$RESTART_PANE")"
     mkdir -p -m 700 "$BUSY_STATE_DIR"
-    printf '%s\n' hook > "$BUSY_STATE_DIR/$state_key"
+    printf '%s\n' start > "$BUSY_STATE_DIR/$state_key"
     echo "  🔁 '$RESTART_ROLE' 파인(:0.$RESTART_PANE) 교체 — 다른 파인·세션은 유지"
 }
 if [ -n "$RESTART_ROLE" ]; then

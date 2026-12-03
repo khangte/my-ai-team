@@ -110,6 +110,11 @@ is_busy() {
         if grep -qx hook "$marker" || [ "$age" -lt "$STARTUP_GRACE" ]; then
             return 0
         fi
+        # 역할 재기동 표시(start)는 기동이 끝난(ready) 파인에서만 유예로 풀린다. 기동 중·실패 파인의 셸에 입력되지 않게 한다.
+        if grep -qx start "$marker" &&
+            [ "$(tmux display-message -p -t "$pane" '#{@team_start_state}' 2>/dev/null)" != ready ]; then
+            return 0
+        fi
         rm -f "$marker"
         return 1
     fi
