@@ -1,12 +1,12 @@
 # 멀티에이전트 오케스트레이션 개선 제안
 
-2026-12-03 조사 · 저장소 기준 `041de8d` · 검토용 제안
+2026-12-03 조사 · 조사 기준 커밋 `041de8d` · 결정 반영
 
-## 권고
+## 결정
 
-**혼합 Claude/Codex 팀에서 작업별 지연과 전달 실패를 먼저 측정한다.** 모델 실행이 지연의 대부분이면 작업 유형별 팀 구성과 모델 배정을 조정한다. 수신 역할이 유휴 상태인데도 전달이 늦거나 메시지가 누락되면 Codex `app-server`를 읽기 전용 조사 한 건에 연결해 비교한다. 공급자 단일화와 원격 관리형 실행은 별도 운영 목표가 생길 때 검토한다.
+**혼합 Claude/Codex tmux 구성을 유지하고 기준선부터 확보한다.** 1단계에서는 작업별 지연·전달 실패·토큰 사용량을 측정한다. 측정 결과에서 유휴 수신자에 대한 전달 지연이나 메시지 누락이 재현되면, 2단계에서 Codex `app-server`를 읽기 전용 조사 역할 하나에 연결해 기존 전송과 비교한다. 모델 실행이 주요 병목이면 작업 유형별 팀 구성과 모델 배정을 우선 조정한다.
 
-팀의 역할 배분, 승인 절차, 로컬 터미널 접근을 유지해야 한다고 가정했다. 우선순위와 검증 수치는 lead 검토용이다. 운영 세션은 재기동하지 않았으며 새 실행 방식의 성능과 현재 계정의 기능별 권한은 미검증이다.
+팀의 역할 배분, 승인 절차, 로컬 터미널 접근을 유지하는 것을 전제로 했다. 두 단계는 제안 범위이며, 이 문서의 검증 수치는 후속 실험의 판단 기준이다. 새 실행 방식의 성능과 현재 계정의 기능별 권한은 미검증이다.
 
 ## 현재 구조와 개선 근거
 
@@ -22,14 +22,13 @@
 
 공수 등급은 기존 코드 재사용과 운영 변경 범위를 기준으로 한 상대 추정이다.
 
-| 우선순위 | 선택지 | 얻는 것 | 비용·제약 |
+| 결정 및 순서 | 선택지 | 얻는 것 | 비용·제약 |
 | --- | --- | --- | --- |
-| **P0 · 권고** | **A. tmux 혼합 운영 계측과 작업 배분 개선** | 기존 `team status`·훅에 작업 상관관계를 추가하는 안을 검토한다. 소규모 작업용 3인 구성과 현 구성, 역할별 추론 강도를 각각 비교할 수 있다. 운영 전환 부담이 가장 작다. | 낮음. 화면 기반 전송 추정은 남는다. 훅 미관측 구간은 미확인으로 집계해야 한다. |
-| **P1 · 전달 병목 확인 시** | **B. Codex 한 역할에 로컬 구조화 전송 실험** | `app-server`의 JSON-RPC로 각 턴의 시작·중단·실패·종료를 관측하고, 터미널 화면과 분리된 수신 상태를 얻는다. 로컬 혼합 운영을 이어갈 수 있다. | 중간. `say`의 수신 역할 연결, 상태 복구와 수동 개입 경로가 필요하다. 역할별 `CODEX_HOME`·스킬·훅·권한 유지 여부를 검증해야 한다. [Codex App Server](https://learn.chatgpt.com/docs/app-server) |
-| **P2 · 공급자 내부 실험** | **C. 공급자 내장 위임을 독립 읽기 작업에 적용** | Codex·Claude subagent로 독립적인 조사·교차 확인을 병렬 실행할 수 있다. Claude 간 알림이 병목이면 별도의 대안으로 Cross-session messaging의 유휴 알림을 비교할 수 있다. | 낮음~중간. 하위 에이전트가 늘면 토큰 비용과 수합 부담이 늘 수 있다. Claude 세션 메시지는 작업 중 도착할 수 있고, 수신 정책에 따라 보류·거절된다. 기존 `say`의 유휴 후 FIFO 및 혼합 라우팅과 동작 계약이 다르다. [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [Claude subagents](https://code.claude.com/docs/en/sub-agents), [Claude Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging) |
-| **보류 · 운영 방향 결정 필요** | **D. 단일 공급자 팀 또는 원격 관리형 실행으로 전환** | Claude Agent Teams는 공유 작업 목록과 팀원 간 메시지를 제공한다. 관리형 실행은 원격 샌드박스·세션 복구가 주요 요구일 때 검토 가치가 있다. | 높음. Agent Teams는 실험 기능이며 복구·작업 완료 상태·종료에 알려진 제약이 있다. 관리형 API는 인증·예산·작업 환경·결과 검수 절차를 별도 설계해야 한다. 두 방향 모두 기존 혼합 역할 운영과의 차이가 크다. [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams#limitations), [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration), [OpenAI Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview) |
+| **채택 · 1단계** | **A. tmux 혼합 운영 유지와 기준선 측정** | 기존 `team status`와 훅을 활용해 작업별 지연을 파악한다. 소규모 작업용 3인 구성과 현 구성, 역할별 추론 강도를 각각 비교할 수 있다. 운영 전환 부담이 가장 작다. | 낮음. 화면 기반 전송 추정은 남는다. 훅 미관측 구간은 미확인으로 집계해야 한다. |
+| **조건부 채택 · 2단계** | **B. 혼합 운영에서 Codex 한 역할만 구조화 전송 실험** | `app-server`의 JSON-RPC로 각 턴의 시작·중단·실패·종료를 관측하고, 터미널 화면과 분리된 수신 상태를 얻는다. 로컬 혼합 운영을 이어갈 수 있다. | 중간. `say`의 수신 역할 연결, 상태 복구와 수동 개입 경로가 필요하다. 역할별 `CODEX_HOME`·스킬·훅·권한 유지 여부를 검증해야 한다. 1단계에서 전달 문제가 확인된 경우에 진행한다. [Codex App Server](https://learn.chatgpt.com/docs/app-server) |
+| **보류** | **C. 단일 공급자 내장 기능 또는 원격 관리형 실행 중심으로 전환** | 내장 subagent는 독립 조사를 병렬화할 수 있고, Claude Agent Teams는 공유 작업 목록과 팀원 간 메시지를 제공한다. 관리형 실행은 원격 샌드박스·세션 복구가 주요 요구일 때 검토할 수 있다. | 높음. 혼합 역할 배분을 다시 설계해야 한다. Agent Teams는 실험 기능이며 세션 복구·완료 상태·종료에 제약이 있다. 관리형 API는 별도의 인증·비용·작업 환경·검수 절차가 필요하다. [Claude Agent Teams](https://code.claude.com/docs/en/agent-teams#limitations), [Claude Managed Agents](https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration), [OpenAI Agents API](https://developers.openai.com/api/docs/guides/agents-api/overview) |
 
-### A. 기준선과 작업 배분
+### 1단계. 기준선과 작업 배분
 
 - 시간은 `요청 → 결과 승인 또는 수합`, `발신 → 수신 턴 시작`, `발신 후 수신 역할이 유휴가 된 시점 → 턴 시작`, `턴 시작 → 종료`로 측정한다. 발신 시 이미 유휴이면 발신 시각을 쓴다. 기동은 사전 준비·파인 준비·훅 관측을 따로 본다. 전체 작업을 늦추는 의존 경로를 기준으로 보고, 겹쳐 실행한 턴의 시간을 합치지 않는다.
 - 공통 식별자는 작업 ID, 메시지 ID, 발신·수신 역할, 런타임 세션·턴 ID, 시도 번호를 쓴다. 터미널 경로에서 수신 훅과 정확히 연결할 수 없는 경우는 `미확인`으로 남긴다. 전달 실패, 중복 처리, 누락, 수동 복구 건수와 관측률을 함께 본다. 새 집계에는 프롬프트·툴 인자·출력을 넣지 않는다.
@@ -37,7 +36,7 @@
 - 비교 대상은 소규모 수정, 독립 읽기 조사, 설계·리뷰 순서가 필요한 작업이다. UI 변경 표본에서는 UI/UX 검수까지 포함한다. 소규모 작업은 기존 3인 구성부터 비교하고, 독립 조사만 병렬 위임 후보로 삼는다. 동일 파일에 쓰는 작업과 설계·UI 검수·리뷰·커밋처럼 선행 조건이 있는 단계는 직렬로 처리한다. 서로 다른 변경을 동시에 작성해야 하는 경우에만 역할별 경로 소유권과 Git worktree 격리를 별도 검토한다.
 - 로컬 JSONL 집계로 시작한다. 여러 프로젝트에서 추적 데이터를 합쳐야 할 때 OpenTelemetry GenAI의 토큰·실행 필드 매핑을 검토한다. [OpenTelemetry GenAI 규약](https://github.com/open-telemetry/semantic-conventions-genai)
 
-### B. 읽기 전용 역할 한 곳에서 전송 비교
+### 2단계. 읽기 전용 역할 한 곳에서 전송 비교
 
 1. 독립 조사 역할에 동일 모델·추론 강도·권한·스킬을 적용해 tmux와 로컬 `app-server`를 비교한다. IPC는 `stdio`로 제한하고, 테스트용 격리 작업공간에서 진행한다. `codex exec --json`은 일회성 결과와 사용량 비교에 활용할 수 있다. 지속 세션 실험은 `app-server`에서 턴 시작·종료 이벤트와 재개를 확인하는 데 집중한다. [Codex 비대화형 실행](https://learn.chatgpt.com/docs/non-interactive-mode), [Codex App Server](https://learn.chatgpt.com/docs/app-server)
 2. 작업·메시지 ID와 수신 역할을 기록한 뒤 공급자의 턴 ID를 연결한다. FIFO 전송은 유휴 상태에서 수행하고, 전송 직후 연결이 끊기면 수신 기록을 대조할 때까지 보류한다. 전송 중복으로 별도 턴이나 보고가 두 번 실행되는지 확인한다. CLI 버전과 그 버전의 스키마를 함께 검증한다. [프로토콜과 버전별 스키마](https://learn.chatgpt.com/docs/app-server#message-schema)
@@ -52,4 +51,7 @@
 | 전달 신뢰도 | 유휴 수신자에게 각 경로로 100건 이상 보내 전송·수신 시작 지연의 중앙값/P95를 비교한다. 별도로 busy FIFO, 동시 발신, 중단, 재기동, 역할 재배치, 접수 직후 연결 끊김, 재시도, 기존 전송 복귀를 확인한다. B 채택 기준은 관측된 조용한 유실·중복·오배달 0건, 미확인 항목의 보류와 확인 가능, 유휴 수신 P95 30% 이상 단축 또는 재현된 전달 장애의 해소다. |
 | 운영 재현성 | 지원 대상인 macOS·WSL·Docker에서 기동, 로컬 IPC, 훅, 기존 터미널 경로 복귀를 확인한다. 기존 코드 수정에 대한 독립 리뷰와 화면 작업의 UI/UX 검수는 현재 역할 규칙으로 판정한다. [설치 대상](../README.md#빠른-시작), [업무 흐름](../team/lead.md#업무-처리-흐름) |
 
-lead 선택 사항은 **혼합 운영 기준선 확보**, **혼합 운영을 유지한 전송 실험 우선**, **단일 공급자 또는 원격 실행 중심 재설계**다. 기준선 확보를 우선하고, 전달 문제가 재현되면 B를 추가하는 순서를 권고한다. 로컬 범위를 넘는 실행이 목표라면 공급자 선택과 승인·비용·작업 환경 요구를 먼저 확정한다.
+## 보류한 대안의 재검토 조건
+
+- 독립 조사량이 늘면 Codex·Claude subagent를 기존 구성과 비교할 수 있다. 작업 수가 늘수록 토큰 사용량과 결과 수합 부담도 함께 측정한다. Claude 역할 간 유휴 알림이 필요하면 Cross-session messaging도 후보가 된다. 메시지가 작업 중에 도착하거나 수신 정책에 따라 보류·거절될 수 있으므로, 기존 `say`의 FIFO와 혼합 라우팅 요구를 기준으로 평가한다. [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [Claude subagents](https://code.claude.com/docs/en/sub-agents), [Claude Cross-session messaging](https://code.claude.com/docs/en/cross-session-messaging)
+- 공급자 단일화나 원격 샌드박스가 운영 목표가 되면 C를 재검토한다. 그때 공급자 선택, 승인, 비용, 작업 환경 조건을 확정한다.
