@@ -1260,20 +1260,21 @@ codex_gstack_skills() {
 }
 
 prepare_codex_gstack() {
-    local i needed=false
+    local i skill needed=() missing=false
     for ((i = 0; i < PANE_COUNT; i++)); do
-        if [ "${MEMBER_AGENTS[$i]}" = codex ] && [ -n "$(codex_gstack_skills "${MEMBER_NAMES[$i]}")" ]; then
-            needed=true
-            break
-        fi
+        [ "${MEMBER_AGENTS[$i]}" = codex ] || continue
+        mapfile -t -O "${#needed[@]}" needed < <(codex_gstack_skills "${MEMBER_NAMES[$i]}")
     done
-    [ "$needed" = true ] || return 0
+    [ "${#needed[@]}" -gt 0 ] || return 0
 
     local root="$TEAM_SKILLS_ROOT/_assets/gstack"
     local source="$root/source" install_home="$root/codex-home"
-    if [ -f "$root/installed" ] && compgen -G "$install_home/skills/gstack-*/SKILL.md" >/dev/null; then
-        return 0
-    fi
+    for skill in "${needed[@]}"; do
+        [ -f "$install_home/skills/$skill/SKILL.md" ] || missing=true
+    done
+    [ "$missing" = true ] || return 0
+    # 기본 설치는 Core 팩만 깐다. 배정 스킬을 --include로 지정해야 diagram·health 등 선택 팩 스킬이 생긴다.
+    local includes; includes="$(printf '%s\n' "${needed[@]#gstack-}" | sort -u | paste -sd,)"
     mkdir -p "$root" "$install_home" "$root/state" "$root/tmp" "$root/bun-cache" || return 1
     if [ ! -x "$source/setup" ]; then
         git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$source" || return 1
@@ -1283,10 +1284,11 @@ prepare_codex_gstack() {
         cd "$source" || exit 1
         PATH="$TEAM_PATH" CODEX_HOME="$install_home" GSTACK_STATE_ROOT="$root/state" \
             BUN_TMPDIR="$root/tmp" BUN_INSTALL_CACHE_DIR="$root/bun-cache" \
-            ./setup --host codex
+            ./setup --host codex --include "$includes"
     ) || return 1
-    compgen -G "$install_home/skills/gstack-*/SKILL.md" >/dev/null || return 1
-    touch "$root/installed"
+    for skill in "${needed[@]}"; do
+        [ -f "$install_home/skills/$skill/SKILL.md" ] || return 1
+    done
 }
 
 prepare_codex_skill_sources

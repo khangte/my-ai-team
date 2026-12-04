@@ -21,10 +21,12 @@ git() {
     cat > "${@: -1}/setup" <<'SETUP'
 #!/usr/bin/env bash
 set -eu
-[ "$*" = '--host codex' ]
-printf '%s\n' "$CODEX_HOME|$GSTACK_STATE_ROOT" >> "$TEST_GSTACK_LOG"
-mkdir -p "$CODEX_HOME/skills/gstack-review"
-printf '# Review\n' > "$CODEX_HOME/skills/gstack-review/SKILL.md"
+[ "$1 $2 $3" = '--host codex --include' ]
+printf '%s\n' "$CODEX_HOME|$GSTACK_STATE_ROOT|$4" >> "$TEST_GSTACK_LOG"
+for s in ${4//,/ }; do
+    mkdir -p "$CODEX_HOME/skills/gstack-$s"
+    printf '# %s\n' "$s" > "$CODEX_HOME/skills/gstack-$s/SKILL.md"
+done
 printf '{}\n' > "$CODEX_HOME/hooks.json"
 SETUP
     chmod +x "${@: -1}/setup"
@@ -33,7 +35,7 @@ SETUP
 prepare_codex_gstack
 prepare_codex_gstack
 root="$TEAM_SKILLS_ROOT/_assets/gstack"
-test "$(cat "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state"
+test "$(cat "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state|review"
 role=reviewer
 role_skills_dir="$TEAM_SKILLS_ROOT/$role/.agents/skills"
 granted=()
@@ -45,3 +47,12 @@ test ! -e "$TEAM_SKILLS_ROOT/lead/.agents/skills/gstack-spec"
 MEMBER_AGENTS=(claude claude claude)
 prepare_codex_gstack
 test "$(wc -l < "$TEST_GSTACK_LOG")" -eq 1
+
+# 선택 팩 스킬(diagram·health)이 빠진 기존 설치는 배정 스킬 전체를 --include로 다시 설치한다.
+MEMBER_AGENTS=(codex codex codex)
+CODEX_GSTACK_SKILL_SETS[lead]='diagram'
+prepare_codex_gstack
+test "$(tail -n 1 "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state|diagram,health,review"
+test -f "$root/codex-home/skills/gstack-diagram/SKILL.md"
+prepare_codex_gstack
+test "$(wc -l < "$TEST_GSTACK_LOG")" -eq 2
