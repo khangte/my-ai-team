@@ -27,6 +27,9 @@ declare -A CODEX_SUPERPOWERS_SKILL_SETS=(
     [frontend]="systematic-debugging receiving-code-review verification-before-completion"
     [backend]="systematic-debugging receiving-code-review verification-before-completion"
     [reviewer]=""
+    [writer]=""
+    [researcher]=""
+    [verifier]=""
 )
 
 # 역할 → gstack Codex 스킬. 설치본의 gstack- 접두어는 로더가 붙인다.

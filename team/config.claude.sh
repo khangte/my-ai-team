@@ -15,10 +15,10 @@ declare -A CLAUDE_PLUGIN_MARKETPLACES=(
 # 선택 스킬의 원본이 필요할 때만 설치한다. 설치된 플러그인은 상태만 출력한다.
 declare -A CLAUDE_PLUGIN_ROLES=(
     ["superpowers@anthropic-plugin-directory"]=""
-    ["serena@claude-plugins-official"]="architect backend frontend reviewer"
+    ["serena@claude-plugins-official"]="architect backend frontend reviewer researcher verifier"
     ["playwright@claude-plugins-official"]="frontend uiux"
     ["ponytail@ponytail"]="architect backend frontend"
-    ["caveman@caveman"]="lead"
+    ["caveman@caveman"]="lead writer"
 )
 
 # 역할 → superpowers 스킬. 플러그인 캐시의 원본에서 필요한 것만 링크한다.
@@ -29,6 +29,9 @@ declare -A CLAUDE_SUPERPOWERS_SKILL_SETS=(
     [frontend]="systematic-debugging receiving-code-review verification-before-completion"
     [backend]="systematic-debugging receiving-code-review verification-before-completion"
     [reviewer]=""
+    [writer]=""
+    [researcher]=""
+    [verifier]=""
 )
 
 # 역할 → gstack 스킬. 공식 설치본(~/.claude/skills/gstack)의 스킬 디렉터리에서 필요한 것만 링크한다.

@@ -38,6 +38,9 @@ check_example() {
 check_example small-change "lead backend reviewer"
 check_example read-only "lead backend"
 check_example planned-change "lead architect backend reviewer"
+# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. writer(lead)와 verifier의 공급자가 달라야 한다.
+[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;lead researcher verifier;claude claude codex;claude-opus-5-5 claude-sonnet-5-5 gpt-6.2-sol;high medium high" ] \
+    || fail "interview-prep 해석 결과: $(parse "$ex/interview-prep.conf")"
 
 # 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
 sessions=""
@@ -48,7 +51,7 @@ for f in "$ex"/*.conf; do
     [ -z "$(tr ' ' '\n' <<< "$(field 2 "$got")" | sort | uniq -d)" ] || fail "중복 역할: $f"
 done
 [ "$(printf '%s' "$sessions" | sort | uniq -d)" = "" ] || fail "예시 세션명 중복"
-[ "$(ls "$ex"/*.conf | wc -l)" -eq 3 ] || fail "예시 수가 계약과 다름"
+[ "$(ls "$ex"/*.conf | wc -l)" -eq 4 ] || fail "예시 수가 계약과 다름"
 
 # ── 2. 프로젝트 우선 선택과 공급자 요구값 (임시 기본 설정·임시 프로젝트) ──
 fake_repo="$test_dir/repo"; mkdir -p "$fake_repo/team"
@@ -64,6 +67,7 @@ load_project() {
 [ "$(load_project read-only)" = "team-example-read-only true false" ] || fail "read-only 공급자/우선: $(load_project read-only)"
 [ "$(load_project small-change)" = "team-example-small-change true true" ] || fail "small-change 공급자/우선"
 [ "$(load_project planned-change)" = "team-example-planned-change true true" ] || fail "planned-change 공급자/우선"
+[ "$(load_project interview-prep)" = "team-example-interview-prep true true" ] || fail "interview-prep 공급자/우선"
 # 프로젝트 파일이 없으면 기본 설정을 읽는다(우선 규칙의 반대쪽).
 mkdir -p "$test_dir/proj-none"
 [ "$(cd "$test_dir" && SCRIPT_DIR="$fake_repo" PROJECT_ARG="$test_dir/proj-none" bash -c \

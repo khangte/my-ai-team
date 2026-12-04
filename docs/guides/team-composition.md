@@ -12,15 +12,17 @@
 | [small-change](../../team/examples/small-change.conf) | `lead → backend → reviewer` | phase 계획이 아닌, 설계 변경이 없는 백엔드 수정. 작성자(backend)와 독립 리뷰어(reviewer)가 나뉜다. | phase 계획 작업(`docs/superpowers/plans/` 경로가 붙은 지시), 구조 변경·스펙 해석이 필요하면 planned-change. 화면 변경이 있으면 아래 화면 검수 행. |
 | [read-only](../../team/examples/read-only.conf) | `lead → backend` | 조사와 결과 수합. 설계·구현·승인 게이트가 없는 일. Claude만 필요하다. | 코드 수정, 코드 승인, 설계 판단이 하나라도 있으면 쓰지 않는다. 전문 조사·설계 판단은 architect가 있는 구성. |
 | [planned-change](../../team/examples/planned-change.conf) | `lead → architect → backend → reviewer` | 설계 판단과 독립 리뷰가 있는 백엔드 작업. 구성 비교의 4역할 기준이다. | — |
-| 화면 검수 (예시 없음) | 저장소 [team/members.conf](../../team/members.conf)의 `uiux`·`frontend` 행을 살린 구성 | UI/UX·frontend 변경. 화면 작업은 uiux 검수와 reviewer 리뷰 흐름을 그대로 따른다. | 이번 예시 셋은 화면 역할이 없으므로 화면 변경에 쓰지 않는다. |
+| [interview-prep](../../team/examples/interview-prep.conf) | `lead(writer) → researcher → verifier` | 지난 프로젝트의 면접 예상 질문·답변 작성. researcher가 근거 사실 시트를, verifier가 다른 모델로 원본 대조 검증을 맡는다. | 대상 저장소의 코드를 바꾸는 일. 구성 비교 대상이 아니다. |
+| 화면 검수 (예시 없음) | 저장소 [team/members.conf](../../team/members.conf)의 `uiux`·`frontend` 행을 살린 구성 | UI/UX·frontend 변경. 화면 작업은 uiux 검수와 reviewer 리뷰 흐름을 그대로 따른다. | 이번 예시들은 화면 역할이 없으므로 화면 변경에 쓰지 않는다. |
 
-| 역할 | 모든 예시의 모델 | 추론 강도 |
+| 역할 | 개발 예시의 모델 | 추론 강도 |
 | --- | --- | --- |
 | `lead` | `claude-sonnet-5-5` | `high` |
 | `architect` | `gpt-6.2-sol` | `high` |
 | `backend` | `claude-opus-5-5` | `medium` |
 | `reviewer` | `gpt-6.2-sol` | `medium` |
 
+- interview-prep은 위 표를 따르지 않는다: `lead`(writer) `claude-opus-5-5`·`high`, `researcher` `claude-sonnet-5-5`·`medium`, `verifier` `gpt-6.2-sol`·`high`.
 - 모델은 실측과 기준 커밋 설정에서 가져왔다. 계정의 모델 접근 권한과 현재 요금은 확인하지 않았다.
 - 역할 지침과 스킬·플러그인 배분은 프로젝트가 쓰던 방식(`team/<role>.md`, `team/config.*.sh`)을 그대로 따른다.
 
@@ -32,6 +34,9 @@
   - lead는 배정 지시에 backend·reviewer 모두를 위한 중단 경로를 적는다: "설계 판단이 필요해지면 작업을 멈추고 `say lead`로 보고한다(architect 없음)." lead는 그 보고를 받으면 planned-change 구성으로 다시 배정한다.
   - 코드 품질 지적은 reviewer → backend 직행 그대로이고, 커밋 게이트는 lead가 맡는다. [커밋 게이트](../../team/lead.md#커밋-게이트)
 - **read-only**: reviewer가 없으므로 결과물은 조사 보고서뿐이다. backend는 조사 결과를 lead에 보고하고, 코드를 바꾸지 않는다. 조사 중 수정이나 설계 판단이 필요해지면 구성을 바꿔 다시 배정한다.
+- **interview-prep**: lead 자리를 writer가 맡는다. 다른 역할의 자동 종료 신호와 차단 보고가 `lead`로 가기 때문이다. [team/writer.md](../../team/writer.md)를 대상 프로젝트의 `team/lead.md`로 복사한다.
+  - researcher·verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../team/researcher.md), [verifier](../../team/verifier.md)
+  - 스킬 배분은 역할 이름을 따르므로 lead 자리의 writer에는 `config.*.sh`의 `writer` 키가 아니라 `lead` 키가 적용된다.
 - **planned-change**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/lead.md#업무-처리-흐름)
 
 ### 세션 이름
