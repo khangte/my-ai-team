@@ -119,7 +119,7 @@
   <!-- currently active plugins -->
   <text x="70" y="451" font-size="12" font-weight="600" fill="#262420">현재 활성 플러그인</text>
   <text x="70" y="475" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">serena</text>
-  <text x="70" y="493" font-size="12" fill="#6b665c">Claude 전체: lead · architect · researcher · reviewer</text>
+  <text x="70" y="493" font-size="12" fill="#6b665c">Claude: architect · backend · frontend · reviewer</text>
   <text x="70" y="515" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">caveman</text>
   <text x="70" y="533" font-size="12" fill="#6b665c">Claude: lead</text>
   <text x="70" y="555" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">product-design / engineering-suite-ponytail</text>

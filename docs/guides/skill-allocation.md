@@ -200,7 +200,7 @@ Codex의 플러그인 배분은 위 "Codex 파인 스킬" 절의 `CODEX_PLUGIN_R
 | caveman         | lead                       | 현재 Claude 배분표는 lead만 활성화한다. Codex는 전 역할에 배정한다           |
 | ponytail        | architect·backend·frontend                   | 설계의 불필요한 추상화와 구현의 과잉 복잡성을 줄인다      |
 | playwright      | frontend·uiux                 | 구현 화면 검증과 화면 검수에 필요한 렌더링 수단이다 |
-| serena          | 전 파인                       | 심볼 탐색을 전 역할에서 쓰도록 확대. 고정비가 가장 큼(MCP 툴 정의 30개)이라 줄일 때 첫 후보 |
+| serena          | architect·backend·frontend·reviewer | 설계·구현·리뷰의 심볼 탐색용. 고정비가 가장 커서(MCP 툴 정의 30개) 심볼 탐색이 적은 lead·uiux는 뺀다 |
 | superpowers     | 없음(`enabledPlugins` 미주입) | 앞의 "superpowers 스킬" 절에 따라 `[4/7]`이 스킬 디렉터리를 역할별로 직접 링크하므로 이미 걸려 있음. 여기서 또 켜면 스킬 14개가 통째로 들어와 선별이 무의미해짐  |
 
 배분 근거 실측은 [architect-review/6_caveman-ponytail-role-scoping.md](../architect-review/6_caveman-ponytail-role-scoping.md) 참조.
