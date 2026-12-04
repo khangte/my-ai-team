@@ -37,7 +37,7 @@ check_example() {
 }
 check_example small-change "lead backend reviewer"
 check_example read-only "lead backend"
-check_example design-review "lead architect backend reviewer"
+check_example planned-change "lead architect backend reviewer"
 
 # 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
 sessions=""
@@ -63,7 +63,7 @@ load_project() {
 }
 [ "$(load_project read-only)" = "team-example-read-only true false" ] || fail "read-only 공급자/우선: $(load_project read-only)"
 [ "$(load_project small-change)" = "team-example-small-change true true" ] || fail "small-change 공급자/우선"
-[ "$(load_project design-review)" = "team-example-design-review true true" ] || fail "design-review 공급자/우선"
+[ "$(load_project planned-change)" = "team-example-planned-change true true" ] || fail "planned-change 공급자/우선"
 # 프로젝트 파일이 없으면 기본 설정을 읽는다(우선 규칙의 반대쪽).
 mkdir -p "$test_dir/proj-none"
 [ "$(cd "$test_dir" && SCRIPT_DIR="$fake_repo" PROJECT_ARG="$test_dir/proj-none" bash -c \
@@ -72,7 +72,7 @@ mkdir -p "$test_dir/proj-none"
 [ "$(sha256sum "$fake_repo/team/members.conf")" = "$default_sum" ] || fail "기본 설정이 바뀜"
 
 # 독립 리뷰가 필요한 구성(수정·설계)은 작성자와 다른 reviewer 역할을 갖는다.
-for name in small-change design-review; do
+for name in small-change planned-change; do
     grep -qx 'reviewer|gpt-6.2-sol|medium' "$ex/$name.conf" || fail "$name에 독립 reviewer 없음"
 done
 
@@ -86,7 +86,7 @@ for i in 1 2 3 5; do [ "$(field "$i" "$base")" = "$(field "$i" "$variant")" ] ||
 # 구성 비교: 3역할·2역할 예시의 각 역할 행은 4역할 기준의 같은 역할 행과 같다.
 for name in small-change read-only; do
     while IFS= read -r row; do
-        grep -qxF "$row" "$ex/design-review.conf" || fail "$name 행이 4역할 기준과 다름: $row"
+        grep -qxF "$row" "$ex/planned-change.conf" || fail "$name 행이 4역할 기준과 다름: $row"
     done < <(grep -E '^[a-z]+\|' "$ex/$name.conf")
 done
 

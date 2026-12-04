@@ -9,9 +9,9 @@
 
 | 예시 | 파인 순서 | 고를 때 | 고르지 않을 때 |
 | --- | --- | --- | --- |
-| [small-change](../../team/examples/small-change.conf) | `lead → backend → reviewer` | phase 계획이 아닌, 설계 변경이 없는 백엔드 수정. 작성자(backend)와 독립 리뷰어(reviewer)가 나뉜다. | phase 계획 작업(`docs/superpowers/plans/` 경로가 붙은 지시), 구조 변경·스펙 해석이 필요하면 design-review. 화면 변경이 있으면 아래 화면 검수 행. |
+| [small-change](../../team/examples/small-change.conf) | `lead → backend → reviewer` | phase 계획이 아닌, 설계 변경이 없는 백엔드 수정. 작성자(backend)와 독립 리뷰어(reviewer)가 나뉜다. | phase 계획 작업(`docs/superpowers/plans/` 경로가 붙은 지시), 구조 변경·스펙 해석이 필요하면 planned-change. 화면 변경이 있으면 아래 화면 검수 행. |
 | [read-only](../../team/examples/read-only.conf) | `lead → backend` | 조사와 결과 수합. 설계·구현·승인 게이트가 없는 일. Claude만 필요하다. | 코드 수정, 코드 승인, 설계 판단이 하나라도 있으면 쓰지 않는다. 전문 조사·설계 판단은 architect가 있는 구성. |
-| [design-review](../../team/examples/design-review.conf) | `lead → architect → backend → reviewer` | 설계 판단과 독립 리뷰가 있는 백엔드 작업. 구성 비교의 4역할 기준이다. | — |
+| [planned-change](../../team/examples/planned-change.conf) | `lead → architect → backend → reviewer` | 설계 판단과 독립 리뷰가 있는 백엔드 작업. 구성 비교의 4역할 기준이다. | — |
 | 화면 검수 (예시 없음) | 저장소 [team/members.conf](../../team/members.conf)의 `uiux`·`frontend` 행을 살린 구성 | UI/UX·frontend 변경. 화면 작업은 uiux 검수와 reviewer 리뷰 흐름을 그대로 따른다. | 이번 예시 셋은 화면 역할이 없으므로 화면 변경에 쓰지 않는다. |
 
 | 역할 | 모든 예시의 모델 | 추론 강도 |
@@ -29,10 +29,10 @@
 - **small-change**: architect가 없다. 역할 지침에는 architect로 가는 경로가 남아 있어, 이 구성에서 `say architect`는 알 수 없는 역할로 실패한다.
   - backend의 phase 완료 보고와 설계 이탈 판단, reviewer의 설계 판단 지적·설계 이탈 보고가 그 경로다. [backend 완료 보고](../../team/backend.md#작업-완료-후), [reviewer 보고 경로](../../team/reviewer.md)
   - 그래서 phase 계획 작업에는 쓰지 않는다.
-  - lead는 배정 지시에 backend·reviewer 모두를 위한 중단 경로를 적는다: "설계 판단이 필요해지면 작업을 멈추고 `say lead`로 보고한다(architect 없음)." lead는 그 보고를 받으면 design-review 구성으로 다시 배정한다.
+  - lead는 배정 지시에 backend·reviewer 모두를 위한 중단 경로를 적는다: "설계 판단이 필요해지면 작업을 멈추고 `say lead`로 보고한다(architect 없음)." lead는 그 보고를 받으면 planned-change 구성으로 다시 배정한다.
   - 코드 품질 지적은 reviewer → backend 직행 그대로이고, 커밋 게이트는 lead가 맡는다. [커밋 게이트](../../team/lead.md#커밋-게이트)
 - **read-only**: reviewer가 없으므로 결과물은 조사 보고서뿐이다. backend는 조사 결과를 lead에 보고하고, 코드를 바꾸지 않는다. 조사 중 수정이나 설계 판단이 필요해지면 구성을 바꿔 다시 배정한다.
-- **design-review**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/lead.md#업무-처리-흐름)
+- **planned-change**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/lead.md#업무-처리-흐름)
 
 ### 세션 이름
 
@@ -81,8 +81,8 @@ SCRIPT_DIR="$PWD" PROJECT_ARG="$proj" bash -c 'source lib/setup-common.sh && set
 
 | 비교 | 짝 | 바꾸는 것 | 고정하는 것 |
 | --- | --- | --- | --- |
-| 구성 (수정) | design-review ↔ small-change | 역할 수(architect 유무) | 공통 세 역할의 모델·강도, 입력, 완료조건 |
-| 구성 (조사) | design-review ↔ read-only | 역할 수(architect·reviewer 유무) | 공통 두 역할의 모델·강도, 입력, 완료조건 |
+| 구성 (수정) | planned-change ↔ small-change | 역할 수(architect 유무) | 공통 세 역할의 모델·강도, 입력, 완료조건 |
+| 구성 (조사) | planned-change ↔ read-only | 역할 수(architect·reviewer 유무) | 공통 두 역할의 모델·강도, 입력, 완료조건 |
 | 모델 | small-change ↔ 사본 | `backend|claude-opus-5-5|medium` → `backend|claude-sonnet-5-5|medium` 한 줄 | 역할 순서, 공급자, 강도, lead·reviewer 모델 |
 
 - 양쪽에서 기준 커밋, 스킬·플러그인, 승인 방식, CLI·모델 버전, cold/warm 준비 상태를 맞추고 실행 순서를 교차한다.
