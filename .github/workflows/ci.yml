@@ -11,8 +11,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      # setup_team_round3_test.sh가 실제 tmux 서버를 띄운다.
-      - run: sudo apt-get update && sudo apt-get install -y tmux
+      # setup_team_round3_test.sh가 실제 tmux 서버를 띄우고, setup-team.sh 사전 확인이 rg를 요구한다.
+      - run: sudo apt-get update && sudo apt-get install -y tmux ripgrep
       - name: run tests
         run: |
           status=0
