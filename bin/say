@@ -98,8 +98,10 @@ pane_interrupted() {
 
 is_busy() {
     # busy 마커를 우선하고 스피너·유예 시간으로 남은 마커를 회수한다.
-    local marker="$BUSY_DIR/${state_key}" age screen
+    local marker="$BUSY_DIR/${state_key}" age screen state
     if [ -f "$marker" ]; then
+        # 확인과 읽기 사이에 Stop 훅이 지울 수 있으므로 한 번만 읽고, 사라졌으면 idle로 본다.
+        state="$(cat "$marker" 2>/dev/null)" || return 1
         age=$(( $(date +%s) - $(stat -c %Y "$marker" 2>/dev/null || stat -f %m "$marker" 2>/dev/null || echo 0) ))
         # 경과시간 스피너는 Claude·Codex 공통의 실제 작업 신호다.
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15)"
@@ -109,11 +111,11 @@ is_busy() {
             return 1
         fi
         # 시작 훅으로 확인한 턴은 스피너가 사라져도 계속 작업 중으로 본다.
-        if grep -qx hook "$marker" || [ "$age" -lt "$STARTUP_GRACE" ]; then
+        if [ "$state" = hook ] || [ "$age" -lt "$STARTUP_GRACE" ]; then
             return 0
         fi
         # 역할 재기동 표시(start)는 기동이 끝난(ready) 파인에서만 유예로 풀린다. 기동 중·실패 파인의 셸에 입력되지 않게 한다.
-        if grep -qx start "$marker" &&
+        if [ "$state" = start ] &&
             [ "$(tmux display-message -p -t "$pane" '#{@team_start_state}' 2>/dev/null)" != ready ]; then
             return 0
         fi
