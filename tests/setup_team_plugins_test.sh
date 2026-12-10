@@ -745,4 +745,26 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
     expect_not_in '## 인계' "$(render lead)"
 )
 
+# ── 첫 행이 lead가 아닌 조정 역할 ─────────────────────────────
+(
+    PROJECT_DIR="$test_dir/cproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(writer researcher verifier) COORD_ROLE=writer
+    unset TEAM_MEMBER_NAMES
+    mkdir -p "$PROJECT_DIR"; printf '# role body\n' > "$test_dir/role.md"
+    wr="$(role_prompt_content "$test_dir/role.md" writer "$PROJECT_DIR")"
+    rs="$(role_prompt_content "$test_dir/role.md" researcher "$PROJECT_DIR")"
+    expect_in '## 조정 역할 (자동 생성)' "$wr"
+    expect_in '| researcher | say researcher "..." |' "$wr"
+    expect_not_in '| writer | say writer' "$wr"
+    expect_not_in '## 조정 역할' "$rs"; expect_not_in '## 팀원 배분' "$rs"
+    # lead 주소 행은 lead 행이 없어도 남는다.
+    expect_in '| * | lead |' "$wr"
+    # 조정 역할만 자동 종료 신호를 보내지 않고, 다른 역할은 lead 주소로 보낸다.
+    SESSION=demo BIN_DIR=/b BUSY_STATE_DIR=/s REPORT_STATE_DIR=/r
+    stop_hook_cmd_for_role writer 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
+    stop_hook_cmd_for_role researcher 0.1 k; expect_in 'demo:lead' "$STOP_HOOK_CMD"
+    # lead 행이 없어도 기존 기본값(lead)은 그대로다.
+    unset COORD_ROLE
+    expect_not_in '## 조정 역할' "$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"
+)
+
 printf 'setup-team 플러그인·재사용·기동 대기 테스트 통과\n'

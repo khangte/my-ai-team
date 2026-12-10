@@ -15,7 +15,9 @@ case "$1" in
         case "$format" in
             '#{session_name}:#{window_index}.#{pane_index}')
                 if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then printf '%s\n' 'demo:0.0'; else printf '%s\n' 'demo:0.1'; fi ;;
-            '#{session_id}:#{pane_id}') printf '%s\n' "${FAKE_TMUX_STATE:-\$7:%11}" ;;
+            '#{session_id}:#{pane_id}')
+                # lead(0번) 파인은 대상 파인과 busy 키가 겹치지 않도록 별도 ID를 쓴다.
+                if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then printf '%s\n' '$7:%0'; else printf '%s\n' "${FAKE_TMUX_STATE:-\$7:%11}"; fi ;;
             '#{pane_dead}') printf '%s\n' "${FAKE_PANE_DEAD:-0}" ;;
             '#{@project}') printf '%s\n' "${FAKE_PROJECT:-}" ;;
             '#{@role}') printf '%s\n' "${FAKE_ROLE:-}" ;;
@@ -64,6 +66,8 @@ export SAY_REPORT_DIR="$test_dir/report"
 export SAY_QUEUE_DIR="$test_dir/queue"
 export FAKE_TMUX_LOG="$test_dir/tmux.log"
 export FAKE_ENTER_COUNT_FILE="$test_dir/enter-count"
+# lead 주소는 0번 파인 별칭이므로 실패 알림이 0번 파인(유휴)으로 간다.
+export FAKE_LEAD_IDLE=1
 
 # 역할 주소는 표시용 제목보다 pane @role을 우선한다.
 FAKE_ROLE_PANES='1 architect' FAKE_TITLE_PANES='1 DISPLAY_NAME' FAKE_TMUX_STATE='$7:%10' \
@@ -74,6 +78,13 @@ grep -q -- '-t :0.1 -l -- role-addressed message' "$test_dir/tmux.log"
 FAKE_ROLE_PANES='2 ' FAKE_TITLE_PANES='2 ARCHITECT' FAKE_TMUX_STATE='$7:%9' \
     "$repo_dir/bin/say" architect 'title-fallback message'
 grep -q -- '-t :0.2 -l -- title-fallback message' "$test_dir/tmux.log"
+
+# lead라는 역할이 없으면 lead 주소는 0번 파인(첫 행 조정 역할)으로 간다.
+FAKE_ROLE_PANES='0 writer' FAKE_TITLE_PANES='0 WRITER' FAKE_TMUX_STATE='$7:%90' \
+    "$repo_dir/bin/say" lead 'coordinator alias message'
+grep -q -- '-t :0.0 -l -- coordinator alias message' "$test_dir/tmux.log"
+# 다른 역할 이름은 별칭으로 0번 파인에 가지 않는다.
+! FAKE_ROLE_PANES='0 writer' FAKE_TITLE_PANES='0 WRITER' "$repo_dir/bin/say" nobody 'x' 2>/dev/null
 
 # 이전 세대 marker는 현재 tmux 고유 ID와 키가 다르므로 전송을 막지 않는다.
 touch "$test_dir/busy/_6__10"

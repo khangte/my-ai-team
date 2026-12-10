@@ -32,6 +32,8 @@ case "$target" in
             idx="$(tmux list-panes -t "$session:0" -F '#{pane_index} #{pane_title}' \
                     | awk -v title="${target^^}" '$2 == title { print $1; exit}')"
         fi
+        # lead는 0번 파인(조정 역할)의 별칭이다. 첫 행이 다른 역할이어도 보고가 그 파인으로 간다.
+        [ -n "$idx" ] || [ "$target" != lead ] || idx=0
         [ -n "$idx" ] || { echo "say: unknown role '$target'" >&2; exit 1; }
         target="0.$idx"
         ;;
@@ -352,8 +354,8 @@ record_failure() {
     local failure_id task=-
     failure_id="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
         "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2")" || return 0
-    # lead가 모르는 사이 인계가 사라지지 않도록 알린다. lead 자신에게 갈 메시지면 알릴 곳이 없다.
-    [ "$role" != lead ] || return 0
+    # lead가 모르는 사이 인계가 사라지지 않도록 알린다. 0번 파인(lead) 자신에게 갈 메시지면 알릴 곳이 없다.
+    [ "$role" != lead ] && [ "${resolved_pane##*.}" != 0 ] || return 0
     [[ "$msg" =~ Task:\ ([^\ .]+) ]] && task="${BASH_REMATCH[1]}"
     # TMUX_PANE을 지워 발신 파인 보고 마커를 남기지 않고, 재제출 ID(SAY_MESSAGE_ID)를 알림에 물려주지 않는다.
     env -u TMUX_PANE -u SAY_MESSAGE_ID "$0" "${resolved_pane%%:*}:lead" \
