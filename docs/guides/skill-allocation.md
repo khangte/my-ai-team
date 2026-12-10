@@ -22,6 +22,10 @@
 | frontend  | `qa-only`                                         | `systematic-debugging` `receiving-code-review` `verification-before-completion` |
 | backend   | `health`                                          | `systematic-debugging` `receiving-code-review` `verification-before-completion` |
 | reviewer  | `review`                                          | -                                                                          |
+| writer    | -                                                 | `receiving-code-review`                                                    |
+| interviewer | `scrape` `browse`                               | `brainstorming`                                                            |
+| researcher | -                                                | -                                                                          |
+| verifier  | -                                                 | -                                                                          |
 
 - 설치: gstack을 배정받은 Claude 역할이 있으면 공식 위치 `~/.claude/skills/gstack`에 공식 `./setup --host claude`로 설치한다.
   이미 설치돼 있으면 건드리지 않고, 갱신은 gstack 자체 업데이트(`/gstack-upgrade`)에 맡긴다. 설치에는 bun이 필요하다.
@@ -59,8 +63,10 @@ gstack 보일러플레이트라 실제 디자인 지침은 32%뿐이다. 웹 리
 | architect | `writing-plans`                                  |
 | backend | `systematic-debugging` `receiving-code-review`   |
 | frontend  | `systematic-debugging` `receiving-code-review`   |
+| writer    | `receiving-code-review`                          |
 
-- uiux·reviewer는 배정 없음. researcher는 독립 역할에서 제거했고 조사 업무는 분야별 담당자가 수행한다.
+- uiux·reviewer는 배정 없음. 기본 팀에는 researcher가 없다. interview-prep의 researcher·verifier는 superpowers 배정이 없다.
+- interview-prep: writer는 verifier 지적 처리에 `receiving-code-review`를 쓴다. interviewer는 질문 방향 설정에 `brainstorming`을 쓰고, 사용자 질문은 `say lead`로 보낸다. gstack은 웹 추가 학습을 맡는 interviewer에만 `scrape` `browse`를 배정한다(Claude·Codex 공통). verifier는 Chromium 없이 기본 웹 조회로 출처를 확인한다.
 - gstack은 래퍼의 `SKILL.md`만 링크하지만, superpowers는 `references/` 등 하위 파일을
   런타임에 읽으므로 **스킬 디렉터리를 통째로** 링크한다
 - 플러그인 설치 경로에 버전 디렉터리가 끼므로(`.../superpowers/6.2.0/skills`)
@@ -75,7 +81,7 @@ gstack 보일러플레이트라 실제 디자인 지침은 32%뿐이다. 웹 리
 | `using-git-worktrees`                                       | 구성한 파인이 같은 워킹트리를 공유하는 구조와 충돌                  |
 | `using-superpowers`                                         | "1%라도 해당되면 무조건 스킬 호출" — 전 파인 고정비만 늘어남        |
 | `executing-plans` `writing-skills`                          | 각각 별도 세션 실행 전제 / 팀 업무 아님                             |
-| `brainstorming`                                             | 사용자와 대화하는 스킬이라 `say`로만 소통하는 파인과 맞지 않음. 모호한 요청 정리는 lead의 gstack `spec`이 맡는다 |
+| `brainstorming`                                             | 사용자와 대화하는 스킬이라 `say`로만 소통하는 파인과 맞지 않음. 모호한 요청 정리는 lead의 gstack `spec`이 맡는다. 예외: interview-prep의 interviewer는 질문 방향 설정에 쓰고, 사용자 질문은 `say lead`로 보낸다 |
 | `test-driven-development`                                   | `writing-plans` 계획서에 테스트 우선 단계가 이미 들어 있음. 규칙은 `team/backend.md`의 "테스트 원칙"에 문장으로 남김 |
 | `verification-before-completion`                            | 핵심 규칙이 `team/reviewer.md`의 "승인 전 검증"과 같아 스킬 없이 지켜짐(실측 호출 0회, 직접 실행 검증 138회) |
 
@@ -119,7 +125,7 @@ Codex 역할에 `CODEX_GSTACK_SKILL_SETS` 배정이 있으면 공식 `./setup --
 | frontend | `qa-only` |
 | backend | `health` |
 | reviewer | `review` |
-| researcher · 프로젝트에서 역할 추가 시 | `scrape`, `browse` |
+| interviewer (interview-prep) | `scrape`, `browse` |
 
 표는 해당 역할을 **Codex 모델로 실행할 때** 적용됩니다. 프로젝트별 `team/config.codex.sh`에서 배열을 비우면 gstack을 생략할 수 있습니다. 최초 설치에는 Git과 네트워크가 필요하며, 브라우저 스킬은 Chromium 실행에 필요한 시스템 라이브러리가 있어야 합니다.
 

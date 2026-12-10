@@ -38,8 +38,8 @@ check_example() {
 check_example small-change "lead backend reviewer"
 check_example read-only "lead backend"
 check_example planned-change "lead architect backend reviewer"
-# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. writer(lead)와 verifier의 공급자가 달라야 한다.
-[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;lead researcher verifier;claude claude codex;claude-opus-5-5 claude-sonnet-5-5 gpt-6.2-sol;high medium high" ] \
+# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. 첫 행 writer가 lead를 겸하고, verifier와 공급자가 달라야 한다.
+[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;writer interviewer researcher verifier;claude claude claude codex;claude-opus-5-5 claude-opus-5-5 claude-sonnet-5-5 gpt-6.2-sol;high medium medium medium" ] \
     || fail "interview-prep 해석 결과: $(parse "$ex/interview-prep.conf")"
 
 # 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
