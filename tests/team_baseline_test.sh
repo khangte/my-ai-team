@@ -287,7 +287,7 @@ python3 "$tool" verify "$iso" "$iso/project" "$iso_sock" bl "$iso/busy" "$iso/sa
 # ── 7. 생성 훅: 원문 로깅을 recorder로 바꾸고 busy·report·drain·rtk 유지 ──
 (
     source "$repo_dir/tests/lib.sh"
-    load_functions start_claude_in_pane write_codex_role_agents stop_hook_cmd_for_role shell_quote \
+    load_functions start_claude_in_pane role_path write_codex_role_agents stop_hook_cmd_for_role shell_quote \
         say_state_exports baseline_hook_cmd pane_state_key role_prompt_content handoff_rows role_in \
         team_owned_record team_owned_adopt_identical
     tmux() { case "$1" in display-message) printf '%s\n' '$5:%9' ;; esac; }

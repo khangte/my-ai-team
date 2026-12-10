@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# 0번 파인(조정 역할)이 아닌 팀 파인의 PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다.
+# shortcut: 절대 경로(/usr/bin/git) 호출은 막지 못한다. 우회가 문제되면 PreToolUse 훅을 더한다.
+self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# 전역 옵션을 건너뛰고 하위 명령을 찾는다.
+sub="" i=1
+while [ "$i" -le "$#" ]; do
+    a="${!i}"
+    case "$a" in
+        -C|-c|--git-dir|--work-tree|--namespace|--exec-path|--config-env) i=$((i + 2)) ;;
+        -*) i=$((i + 1)) ;;
+        *) sub="$a"; break ;;
+    esac
+done
+
+case "$sub" in
+    commit|commit-tree|merge|cherry-pick|revert|am|rebase|pull)
+        echo "git $sub 차단: 커밋은 0번 파인(조정 역할)만 한다. 변경은 워킹트리에 두고 보고한다." >&2
+        exit 1 ;;
+esac
+
+# 자기 디렉터리를 뺀 PATH에서 실제 git을 찾는다.
+IFS=: read -ra dirs <<< "$PATH"
+for d in "${dirs[@]}"; do
+    [ "$(cd "$d" 2>/dev/null && pwd)" != "$self_dir" ] || continue
+    [ -x "$d/git" ] && exec "$d/git" "$@"
+done
+echo "git을 찾을 수 없음" >&2
+exit 127

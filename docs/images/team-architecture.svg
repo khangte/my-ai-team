@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 612" font-family="Georgia, 'Iowan Old Style', serif" role="img" aria-label="lead 파인이 맨 위에서 5개 역할 파인(architect, researcher, designer, developer, reviewer)에게 작업을 배분하고 보고를 받는 구조. reviewer는 코드 품질 수정요청을 developer에게 직행으로 보내고, developer/designer/reviewer는 설계 판단이 필요할 때(설계 이탈, 설계 정합성 위반 등) architect를 경유한다.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 700" font-family="Georgia, 'Iowan Old Style', serif" role="img" aria-label="0번 파인의 lead가 5개 역할 파인(architect, uiux, frontend, backend, reviewer)에게 작업을 배분하고 보고를 받는 구조. uiux는 frontend에 명세를 넘기고 구현 화면을 검수한다. reviewer는 코드 품질 수정요청을 frontend·backend에 직행으로 보내고, uiux·frontend·backend·reviewer는 설계 판단이 필요할 때 architect를 경유한다. 사용자 대화와 커밋은 0번 파인만 하고, 다른 파인의 커밋 계열 git 명령은 bin/guard/git이 막는다.">
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#262420" />
@@ -11,17 +11,19 @@
     </marker>
   </defs>
 
-  <rect x="0" y="0" width="1280" height="612" fill="#f6f5f2"/>
+  <rect x="0" y="0" width="1280" height="700" fill="#f6f5f2"/>
 
   <!-- lead box -->
   <rect x="520" y="24" width="240" height="64" rx="8" fill="#edeae3" stroke="#b5502e" stroke-width="2"/>
-  <text x="640" y="50" text-anchor="middle" font-size="17" font-weight="600" fill="#262420">lead</text>
-  <text x="640" y="70" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10.5" fill="#6b665c">claude-opus-5-5 · 직접 작업 금지</text>
+  <text x="640" y="50" text-anchor="middle" font-size="17" font-weight="600" fill="#262420">lead · 0번 파인</text>
+  <text x="640" y="70" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10.5" fill="#6b665c">claude-sonnet-5-5 · 사용자 대화 · 커밋</text>
 
   <!-- lead skill panel -->
-  <rect x="780" y="28" width="330" height="56" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="795" y="60" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
-  <text x="880" y="60" font-size="10.5" fill="#262420">finishing-a-development-branch</text>
+  <rect x="780" y="24" width="330" height="64" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="795" y="50" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
+  <text x="880" y="50" font-size="10.5" fill="#262420">finishing-a-development-branch</text>
+  <text x="795" y="72" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="880" y="72" font-size="10.5" fill="#262420">spec · plan-eng-review</text>
 
   <!-- trunk + bus -->
   <line x1="640" y1="88" x2="640" y2="118" stroke="#262420" stroke-width="1.5"/>
@@ -33,33 +35,33 @@
   <line x1="640" y1="118" x2="640" y2="150" stroke="#262420" stroke-width="1.5" marker-end="url(#arrow)"/>
   <line x1="885" y1="118" x2="885" y2="150" stroke="#262420" stroke-width="1.5" marker-end="url(#arrow)"/>
   <line x1="1130" y1="118" x2="1130" y2="150" stroke="#262420" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="627" y="113" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#262420">배분</text>
+  <text x="618" y="113" text-anchor="end" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#262420">배분</text>
 
   <!-- role boxes: 210 wide, same centers as skill panels below -->
   <g>
     <rect x="45" y="150" width="210" height="58" rx="8" fill="#ffffff" stroke="#262420" stroke-width="1.2"/>
     <text x="150" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">architect</text>
-    <text x="150" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">claude-opus-5-5</text>
+    <text x="150" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">codex · gpt-6.2-sol</text>
   </g>
   <g>
     <rect x="290" y="150" width="210" height="58" rx="8" fill="#ffffff" stroke="#262420" stroke-width="1.2"/>
-    <text x="395" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">researcher</text>
-    <text x="395" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">claude-sonnet-5-5</text>
+    <text x="395" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">uiux</text>
+    <text x="395" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">codex · gpt-6.2-astra</text>
   </g>
   <g>
     <rect x="535" y="150" width="210" height="58" rx="8" fill="#ffffff" stroke="#262420" stroke-width="1.2"/>
-    <text x="640" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">designer</text>
-    <text x="640" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">codex · gpt-6-astra</text>
+    <text x="640" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">frontend</text>
+    <text x="640" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">claude-opus-5-5</text>
   </g>
   <g>
     <rect x="780" y="150" width="210" height="58" rx="8" fill="#ffffff" stroke="#262420" stroke-width="1.2"/>
-    <text x="885" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">developer</text>
-    <text x="885" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">codex · gpt-6.1-sol</text>
+    <text x="885" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">backend</text>
+    <text x="885" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">claude-sonnet-5-5</text>
   </g>
   <g>
     <rect x="1025" y="150" width="210" height="58" rx="8" fill="#ffffff" stroke="#262420" stroke-width="1.2"/>
     <text x="1130" y="173" text-anchor="middle" font-size="14.5" font-weight="600" fill="#262420">reviewer</text>
-    <text x="1130" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">claude-sonnet-5-5</text>
+    <text x="1130" y="192" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c">codex · gpt-6.2-sol</text>
   </g>
 
   <!-- report lines back to lead -->
@@ -68,77 +70,102 @@
   <path d="M 660 150 C 660 132, 645 110, 643 92" fill="none" stroke="#8a8375" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arrow-dim)"/>
   <path d="M 855 150 C 855 132, 665 105, 643 92" fill="none" stroke="#8a8375" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arrow-dim)"/>
   <path d="M 1075 150 C 1075 130, 675 100, 645 92" fill="none" stroke="#8a8375" stroke-width="1" stroke-dasharray="3,3" marker-end="url(#arrow-dim)"/>
-  <text x="820" y="100" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#6b665c">완료 보고 (1홉)</text>
+  <text x="935" y="104" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#6b665c">최종 보고 (단계별 최종 담당자)</text>
 
-  <!-- reviewer -> developer direct -->
-  <path d="M 1115 208 C 1010 250, 1010 250, 915 208" fill="none" stroke="#b5502e" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-  <text x="1017" y="252" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#b5502e">수정 요청 (직행)</text>
+  <!-- uiux <-> frontend: spec and visual check -->
+  <path d="M 470 208 C 520 236, 560 236, 610 208" fill="none" stroke="#262420" stroke-width="1.2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <rect x="490" y="236" width="100" height="16" fill="#f6f5f2"/>
+  <text x="540" y="248" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#262420">명세 · 화면 검수</text>
 
-  <!-- developer/designer/reviewer -> architect on design deviation / design judgment -->
-  <path d="M 630 208 C 530 250, 260 250, 155 208" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
-  <path d="M 825 208 C 720 262, 260 264, 155 210" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
-  <path d="M 1070 208 C 900 276, 260 276, 155 212" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
-  <text x="300" y="262" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#b5502e">설계 판단 필요 (경유)</text>
+  <!-- reviewer -> frontend/backend direct -->
+  <path d="M 1110 208 C 1040 240, 960 240, 905 208" fill="none" stroke="#b5502e" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+  <path d="M 1090 208 C 1000 264, 770 264, 670 208" fill="none" stroke="#b5502e" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+  <text x="1150" y="232" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#b5502e">수정 요청 (직행)</text>
+
+  <!-- uiux/frontend/backend/reviewer -> architect on design judgment -->
+  <path d="M 360 208 C 300 246, 210 246, 160 208" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+  <path d="M 600 208 C 500 258, 240 258, 156 210" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+  <path d="M 845 208 C 720 268, 250 268, 153 211" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+  <path d="M 1070 208 C 900 278, 260 278, 150 212" fill="none" stroke="#b5502e" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-accent)"/>
+  <text x="70" y="262" font-family="ui-monospace, Consolas, monospace" font-size="10" fill="#b5502e">설계 판단 필요 (경유)</text>
 
   <!-- skill panels: 5 boxes, 210 wide, 35 gap, same centers as role boxes -->
-  <rect x="45" y="280" width="210" height="102" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="150" y="298" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
-  <text x="150" y="314" text-anchor="middle" font-size="11" fill="#262420">설계 · 계획 · 기술문서</text>
-  <text x="150" y="340" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
-  <text x="150" y="356" text-anchor="middle" font-size="10.5" fill="#262420">writing-plans</text>
+  <rect x="45" y="290" width="210" height="160" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="150" y="308" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
+  <text x="150" y="324" text-anchor="middle" font-size="11" fill="#262420">스펙 · 설계 · 계획 · 완료조건 판정</text>
+  <text x="150" y="350" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
+  <text x="150" y="366" text-anchor="middle" font-size="10.5" fill="#262420">writing-plans</text>
+  <text x="150" y="410" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="150" y="426" text-anchor="middle" font-size="10.5" fill="#262420">diagram</text>
 
-  <rect x="290" y="280" width="210" height="102" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="395" y="298" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
-  <text x="395" y="314" text-anchor="middle" font-size="11" fill="#262420">조사 · 비교분석 · 레퍼런스</text>
-  <text x="395" y="340" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
-  <text x="395" y="356" text-anchor="middle" font-size="10.5" fill="#8a8375" font-style="italic">배정 없음</text>
+  <rect x="290" y="290" width="210" height="160" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="395" y="308" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
+  <text x="395" y="324" text-anchor="middle" font-size="11" fill="#262420">UX 흐름 · UI/UX 명세 · 화면 검수</text>
+  <text x="395" y="350" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">CODEX PLUGIN</text>
+  <text x="395" y="366" text-anchor="middle" font-size="10.5" fill="#262420">product-design · open-design</text>
+  <text x="395" y="410" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="395" y="426" text-anchor="middle" font-size="10.5" fill="#262420">design-review · design-html</text>
+  <text x="395" y="441" text-anchor="middle" font-size="10.5" fill="#262420">plan-design-review</text>
 
-  <rect x="535" y="280" width="210" height="102" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="640" y="298" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
-  <text x="640" y="314" text-anchor="middle" font-size="11" fill="#262420">UX 흐름 · 컴포넌트 · 스타일가이드</text>
-  <text x="640" y="340" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">CODEX PLUGIN</text>
-  <text x="640" y="356" text-anchor="middle" font-size="10.5" fill="#262420">product-design</text>
+  <rect x="535" y="290" width="210" height="160" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="640" y="308" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
+  <text x="640" y="324" text-anchor="middle" font-size="11" fill="#262420">화면 구현 · API 연동 · 브라우저 검증</text>
+  <text x="640" y="350" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
+  <text x="640" y="366" text-anchor="middle" font-size="10.5" fill="#262420">systematic-debugging</text>
+  <text x="640" y="381" text-anchor="middle" font-size="10.5" fill="#262420">receiving-code-review</text>
+  <text x="640" y="396" text-anchor="middle" font-size="10.5" fill="#262420">verification-before-completion</text>
+  <text x="640" y="418" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="640" y="434" text-anchor="middle" font-size="10.5" fill="#262420">qa-only</text>
 
-  <rect x="780" y="280" width="210" height="102" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="885" y="298" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
-  <text x="885" y="314" text-anchor="middle" font-size="11" fill="#262420">구현 · 버그수정 · DB · 배포스크립트</text>
-  <text x="885" y="340" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
-  <text x="885" y="356" text-anchor="middle" font-size="10.5" fill="#262420">systematic-debugging</text>
-  <text x="885" y="371" text-anchor="middle" font-size="10.5" fill="#262420">receiving-code-review</text>
+  <rect x="780" y="290" width="210" height="160" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="885" y="308" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
+  <text x="885" y="324" text-anchor="middle" font-size="11" fill="#262420">구현 · API · DB · 테스트 · 빌드</text>
+  <text x="885" y="350" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
+  <text x="885" y="366" text-anchor="middle" font-size="10.5" fill="#262420">systematic-debugging</text>
+  <text x="885" y="381" text-anchor="middle" font-size="10.5" fill="#262420">receiving-code-review</text>
+  <text x="885" y="396" text-anchor="middle" font-size="10.5" fill="#262420">verification-before-completion</text>
+  <text x="885" y="418" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="885" y="434" text-anchor="middle" font-size="10.5" fill="#262420">health</text>
 
-  <rect x="1025" y="280" width="210" height="102" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="1130" y="298" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
-  <text x="1130" y="314" text-anchor="middle" font-size="11" fill="#262420">리뷰 · 보안 · 커버리지</text>
-  <text x="1130" y="340" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
-  <text x="1130" y="356" text-anchor="middle" font-size="10.5" fill="#8a8375" font-style="italic">배정 없음</text>
+  <rect x="1025" y="290" width="210" height="160" rx="6" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="1130" y="308" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">DOMAIN</text>
+  <text x="1130" y="324" text-anchor="middle" font-size="11" fill="#262420">리뷰 · 보안 · 커버리지</text>
+  <text x="1130" y="350" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">SUPERPOWERS</text>
+  <text x="1130" y="366" text-anchor="middle" font-size="10.5" fill="#8a8375" font-style="italic">배정 없음</text>
+  <text x="1130" y="410" text-anchor="middle" font-family="ui-monospace, Consolas, monospace" font-size="9.5" fill="#6b665c" letter-spacing="0.06em">GSTACK</text>
+  <text x="1130" y="426" text-anchor="middle" font-size="10.5" fill="#262420">review</text>
 
-  <!-- plugin footer -->
-  <rect x="45" y="398" width="1190" height="194" rx="8" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
-  <text x="70" y="424" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="600" fill="#262420" letter-spacing="0.06em">PLUGINS</text>
+  <!-- footer -->
+  <rect x="45" y="470" width="1190" height="210" rx="8" fill="#edeae3" stroke="#d8d3c8" stroke-width="1"/>
+  <text x="70" y="496" font-family="ui-monospace, Consolas, monospace" font-size="12" font-weight="600" fill="#262420" letter-spacing="0.06em">PLUGINS · 공통 지침</text>
 
-  <!-- currently active plugins -->
-  <text x="70" y="451" font-size="12" font-weight="600" fill="#262420">현재 활성 플러그인</text>
-  <text x="70" y="475" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">serena</text>
-  <text x="70" y="493" font-size="12" fill="#6b665c">Claude: architect · backend · frontend · reviewer</text>
-  <text x="70" y="515" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">caveman</text>
-  <text x="70" y="533" font-size="12" fill="#6b665c">Claude: lead</text>
-  <text x="70" y="555" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">product-design / engineering-suite-ponytail</text>
-  <text x="70" y="573" font-size="12" fill="#6b665c">Codex: designer / developer</text>
+  <!-- active plugins -->
+  <text x="70" y="523" font-size="12" font-weight="600" fill="#262420">활성 플러그인</text>
+  <text x="70" y="545" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">serena</text>
+  <text x="70" y="561" font-size="12" fill="#6b665c">Claude: architect · backend · frontend · reviewer</text>
+  <text x="70" y="583" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">playwright</text>
+  <text x="70" y="599" font-size="12" fill="#6b665c">frontend · uiux</text>
+  <text x="70" y="621" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">ponytail</text>
+  <text x="70" y="637" font-size="12" fill="#6b665c">architect · backend · frontend (Codex: engineering-suite-ponytail)</text>
+  <text x="70" y="659" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">caveman</text>
+  <text x="140" y="659" font-size="12" fill="#6b665c">Claude: lead · Codex: 전 역할</text>
 
-  <line x1="470" y1="444" x2="470" y2="572" stroke="#d8d3c8" stroke-width="1"/>
+  <line x1="530" y1="516" x2="530" y2="664" stroke="#d8d3c8" stroke-width="1"/>
 
   <!-- selected skill links -->
-  <text x="495" y="451" font-size="12" font-weight="600" fill="#262420">SUPERPOWERS · 스킬만 링크</text>
-  <text x="495" y="475" font-size="12" fill="#6b665c">전체 플러그인 비활성화 · 역할별 선택</text>
-  <text x="495" y="506" font-size="12" fill="#262420">Claude: 설치된 플러그인에서 링크</text>
-  <text x="495" y="530" font-size="12" fill="#262420">Codex: 공식 marketplace snapshot에서 링크</text>
+  <text x="555" y="523" font-size="12" font-weight="600" fill="#262420">스킬만 링크</text>
+  <text x="555" y="545" font-size="12" fill="#6b665c">superpowers·gstack 전체 비활성화 · 역할별 선택</text>
+  <text x="555" y="571" font-size="12" fill="#262420">Claude: 설치된 플러그인에서 링크</text>
+  <text x="555" y="593" font-size="12" fill="#262420">Codex: 공식 marketplace snapshot에서 링크</text>
 
-  <line x1="855" y1="444" x2="855" y2="572" stroke="#d8d3c8" stroke-width="1"/>
+  <line x1="875" y1="516" x2="875" y2="664" stroke="#d8d3c8" stroke-width="1"/>
 
-  <!-- conditional Claude assignments -->
-  <text x="880" y="451" font-size="12" font-weight="600" fill="#262420">Claude로 전환할 때</text>
-  <text x="880" y="475" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">frontend-design → designer</text>
-  <text x="880" y="495" font-size="12" fill="#6b665c">스킬: frontend-design</text>
-  <text x="880" y="526" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">ponytail → developer</text>
-  <text x="880" y="546" font-size="12" fill="#6b665c">Codex의 engineering-suite-ponytail 대신</text>
+  <!-- common instructions and commit guard -->
+  <text x="900" y="523" font-size="12" font-weight="600" fill="#262420">공통 지침 · 커밋 권한</text>
+  <text x="900" y="545" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">team/common.md</text>
+  <text x="900" y="561" font-size="12" fill="#6b665c">모든 역할 지침 뒤에 자동으로 붙음</text>
+  <text x="900" y="589" font-size="12" fill="#262420">0번 파인만 사용자 대화 · 커밋</text>
+  <text x="900" y="611" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">bin/guard/git</text>
+  <text x="900" y="627" font-size="12" fill="#6b665c">나머지 파인의 commit · merge · rebase 등</text>
+  <text x="900" y="643" font-size="12" fill="#6b665c">커밋 계열 git 명령 차단</text>
 </svg>

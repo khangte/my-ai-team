@@ -35,7 +35,7 @@
 | 리뷰 판정 | architect | reviewer/backend/frontend/lead | `[architect] Task: {id}. Result: verdict-fix or verdict-dismissed. Record: docs/architect-review/{file}. Items: {what to fix or none}` |
 | 리뷰 수정 완료 (화면 변경은 uiux가 없을 때) | backend/frontend | reviewer | `[{role}] Task: {id}. Result: fixed. Changed files: {paths}. Tests: {result}. Re-review requested` |
 | 리뷰 수정 완료, 화면 변경 | frontend | uiux | `[frontend] Task: {id}. Result: fixed. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {path}. Re-check requested, then re-review to reviewer` |
-| 교착 (같은 지적 2회 반려 후 미해소) | reviewer/uiux | lead | `[{role}] Task: {id}. Result: deadlock. Finding: {finding}. Mine: {rationale}. Author: {rationale}` |
+| 교착 (같은 지적 2회 반려 후 미해소) | reviewer/uiux/verifier | lead | `[{role}] Task: {id}. Result: deadlock. Finding: {finding}. Mine: {rationale}. Author: {rationale}` |
 | 차단·범위 변경·재배정 요청 | * | lead | `[{role}] Task: {id}. Result: blocked. Reason: {why}. Need: {decision or role}` |
 | 진행 질문 (보고 아님) | * | * | `[{role}] Task: {id}. Result: question. {question}` |
 | 참고 알림 (보고 아님) | * | * | `[{role}] Task: {id}. Result: note. {fact}` |

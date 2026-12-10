@@ -14,7 +14,7 @@ load_functions plugin_skill_set provider_plugin_needed claude_plugin_dir codex_p
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
     link_owned_skill say_state_exports baseline_hook_cmd stop_hook_cmd_for_role write_codex_role_agents shell_quote \
-    start_claude_in_pane role_in role_prompt_content handoff_rows merge_team_md ensure_playwright_browser
+    start_claude_in_pane role_in role_prompt_content handoff_rows merge_team_md ensure_playwright_browser role_path
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
@@ -765,6 +765,31 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
     # lead 행이 없어도 기존 기본값(lead)은 그대로다.
     unset COORD_ROLE
     expect_not_in '## 조정 역할' "$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"
+)
+
+# ── 공통 지침 주입·0번 파인 외 커밋 차단 ─────────────────────────
+(
+    PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" MEMBER_NAMES=(writer researcher) COORD_ROLE=writer
+    unset TEAM_MEMBER_NAMES
+    mkdir -p "$PROJECT_DIR/team" "$TEAM_DIR"; printf '# role body\n' > "$test_dir/role.md"
+    printf '저장소 공통\n' > "$TEAM_DIR/common.md"
+    expect_in '저장소 공통' "$(role_prompt_content "$test_dir/role.md" researcher "$PROJECT_DIR")"
+    printf '프로젝트 공통\n' > "$PROJECT_DIR/team/common.md"
+    out="$(role_prompt_content "$test_dir/role.md" researcher "$PROJECT_DIR")"
+    expect_in '프로젝트 공통' "$out"; expect_not_in '저장소 공통' "$out"
+    expect_in '커밋할 수 있다' "$(role_prompt_content "$test_dir/role.md" writer "$PROJECT_DIR")"
+    # 0번 파인만 guard가 PATH에 없다.
+    BIN_DIR=/b TEAM_PATH=/usr/bin
+    [ "$(role_path writer)" = /usr/bin ] || fail '조정 역할 PATH에 guard가 있음'
+    [ "$(role_path researcher)" = /b/guard:/usr/bin ] || fail '팀원 PATH에 guard가 없음'
+    # guard는 커밋 계열만 막고 나머지는 실제 git으로 넘긴다.
+    repo="$test_dir/grepo"; git init -q "$repo"
+    g() { PATH="$repo_dir/bin/guard:$PATH" git "$@"; }
+    g -C "$repo" status >/dev/null || fail 'guard가 git status를 막음'
+    for c in commit merge rebase cherry-pick revert am pull commit-tree; do
+        ! g -C "$repo" -c user.name=x "$c" -m x 2>/dev/null || fail "guard가 git $c를 통과시킴"
+    done
+    [ -z "$(git -C "$repo" log --oneline 2>/dev/null)" ] || fail 'guard 우회로 커밋이 생김'
 )
 
 printf 'setup-team 플러그인·재사용·기동 대기 테스트 통과\n'

@@ -49,7 +49,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 | 역할 | 한글 표시 이름 | 담당 |
 | --- | --- | --- |
-| lead | 팀장 | 작업 배분·결과 수합·git 커밋 |
+| lead | 팀장 | 작업 배분·결과 수합·사용자 대화·git 커밋 |
 | architect | 기획 | 스펙·설계·구현 계획, 기술 조사, 완료조건 판정·설계 이탈 승인 |
 | uiux | UI/UX | UX·레퍼런스 조사, UI/UX 명세, 구현 화면 검수 |
 | frontend | 프론트엔드 | 프론트엔드 구현·API 연동·반응형·브라우저 검증 |
@@ -58,6 +58,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 - 작업 흐름: (architect 계획) → uiux 명세 → frontend 구현 → uiux 화면 검수 → reviewer 리뷰 → lead 커밋
 - UI/UX 설계가 필요 없으면 `team/members.conf`에서 uiux 제외
+- 사용자 대화·커밋은 0번 파인(첫 행 역할)만 한다. 나머지 파인은 PATH 앞의 `bin/guard/git`이 `commit`·`merge`·`rebase`·`cherry-pick`·`revert`·`am`·`pull`·`commit-tree`를 막는다
 
 ### 프로젝트별 설정
 
@@ -92,6 +93,7 @@ reviewer|gpt-6.1-sol|medium
 | --- | --- |
 | `CLAUDE.md`·`AGENTS.md` | 저장소의 공통 규칙을 대상 프로젝트의 같은 이름 파일에 마커 블록으로 병합 |
 | `team/{역할}.md` | 프로젝트 파일을 우선 사용하고, 없으면 저장소 기본 지침 사용 |
+| `team/common.md` | 모든 역할 지침 뒤에 붙는 팀 공통 지침. 프로젝트 파일 우선 |
 | `team/config.claude.sh`·`team/config.codex.sh` | 역할별 스킬·플러그인 배분. 프로젝트 파일이 있으면 기본 배분표를 통째로 대체 |
 
 - 역할 지침 전달: Claude는 `--append-system-prompt-file`, Codex는 `.team/{역할}/AGENTS.md` 생성
@@ -153,7 +155,8 @@ ai-setup/
 ├── bin/                 # 팀 패널 PATH에 등록되는 실행 파일
 │   ├── team             # doctor·status·failures·retry
 │   ├── say              # 패널 간 메시지 전송·큐
-│   └── log-hook         # 프롬프트·툴 사용 로그 기록 훅
+│   ├── log-hook         # 프롬프트·툴 사용 로그 기록 훅
+│   └── guard/git        # 0번 외 파인의 커밋 계열 git 명령 차단
 ├── lib/                 # 설치·실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl·mac·docker)
 ├── team/                # 기본 팀 구성·역할 지침·스킬 배분표

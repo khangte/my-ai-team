@@ -474,6 +474,10 @@ role_prompt_content() {
     # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
     [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
     content="$(cat "$file")"
+    # 모든 역할에 공통 지침을 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
+    local common="$PROJECT_DIR/team/common.md"
+    [ -f "$common" ] || common="$TEAM_DIR/common.md"
+    [ ! -f "$common" ] || content+=$'\n\n'"$(cat "$common")"
     # 역할 디렉터리를 작업 대상으로 오인하지 않도록 프로젝트 루트를 알린다.
     if [ "$work_dir" != "$PROJECT_DIR" ]; then
         content+=$'\n\n'"## 작업 경로
@@ -494,7 +498,7 @@ role_prompt_content() {
         [ "$role" = lead ] || content+=$'\n\n'"## 조정 역할 (자동 생성)
 
 이 파인(0번)은 이 팀의 lead 역할도 맡는다. 다른 역할의 \`say lead\` 보고, 차단 보고, 자동 종료 신호가 이 파인으로 온다.
-작업을 팀원에게 배정하고, 결과를 모아 사용자에게 보고한다. 위 역할 지침이 lead 업무와 다르면 역할 지침을 따른다."
+작업을 팀원에게 배정하고, 결과를 모아 사용자에게 보고한다. 사용자와 직접 대화하고 커밋할 수 있다. 위 역할 지침이 lead 업무와 다르면 역할 지침을 따른다."
         content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
         for ((m = 0; m < ${#names[@]}; m++)); do
             [ "${names[$m]}" != "$role" ] || continue
@@ -502,6 +506,14 @@ role_prompt_content() {
         done
     fi
     printf '%s' "$content"
+}
+
+role_path() {
+    # 사용법: role_path <역할>
+    # 0번 파인이 아닌 역할은 커밋을 막는 git 래퍼(bin/guard)를 PATH 앞에 둔다.
+    local path="${TEAM_PATH:-$PATH}"
+    [ "$1" = "${COORD_ROLE:-lead}" ] || path="$BIN_DIR/guard:$path"
+    printf '%s' "$path"
 }
 
 # ── 유틸: Claude 실행 + 다이얼로그 자동 처리 ────────────────
@@ -621,7 +633,7 @@ PY
 
     # 부모 Claude 세션 감지를 해제하고 say 실행 경로를 추가한다.
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$work_dir") && unset CLAUDECODE && export PATH=$(shell_quote "${TEAM_PATH:-$PATH}") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions $skills_arg $system_prompt_arg $settings_arg" Enter
+        "cd $(shell_quote "$work_dir") && unset CLAUDECODE && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions $skills_arg $system_prompt_arg $settings_arg" Enter
 
     wait_claude_ready "$pane" 60 || {
         echo -e "${RED}⚠️  Claude 준비 화면을 확인하지 못했습니다 (60초 초과)${NC}" >&2
@@ -751,7 +763,7 @@ start_codex_in_pane() {
     # 파일 쓰기 경계는 --add-dir로 별도 유지한다.
     local tmux_tmpdir="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$work_dir") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "${TEAM_PATH:-$PATH}") && $(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
+        "cd $(shell_quote "$work_dir") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
 
     # 프로젝트 신뢰 대화상자 또는 입력 화면을 기다린다. 둘 다 없으면 실패한다.
     local trust_pattern="Do you trust the contents\|Trust this folder?"

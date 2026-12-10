@@ -35,6 +35,8 @@
   - 코드 품질 지적은 reviewer → backend 직행 그대로이고, 커밋 게이트는 lead가 맡는다. [커밋 게이트](../../team/lead.md#커밋-게이트)
 - **read-only**: reviewer가 없으므로 결과물은 조사 보고서뿐이다. backend는 조사 결과를 lead에 보고하고, 코드를 바꾸지 않는다. 조사 중 수정이나 설계 판단이 필요해지면 구성을 바꿔 다시 배정한다.
 - **0번 파인 = 조정 역할**: `members.conf` 첫 행의 역할이 lead 업무를 맡는다. `say lead`, 차단 보고, 자동 종료 신호가 0번 파인으로 간다. 첫 행이 `lead`가 아니면 그 역할 지침에 조정 역할 안내와 팀원 표가 자동으로 붙는다. `lead` 행은 첫 행에만 둘 수 있다.
+  - 사용자와 대화하고 커밋하는 것은 0번 파인뿐이다. 다른 파인은 PATH 앞의 `bin/guard/git`이 `commit`·`merge`·`rebase`·`cherry-pick`·`revert`·`am`·`pull`·`commit-tree`를 막는다.
+- **공통 지침**: `team/common.md`는 모든 역할 지침 뒤에 붙는다. 대상 프로젝트에 `team/common.md`가 있으면 그 파일이 우선한다. 수정은 파인 재기동 후 반영된다.
 - **interview-prep**: 첫 행의 writer가 lead 역할을 겸한다. 지침은 `team/writer.md`를 그대로 쓴다.
   - interviewer, researcher, verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../team/researcher.md), [verifier](../../team/verifier.md)
   - 스킬 배분은 역할 이름을 따르므로 writer는 `config.*.sh`의 `writer` 키를 받는다.
