@@ -22,14 +22,16 @@ session=""
 case "$target" in
     *:*) session="${target%%:*}"; target="${target#*:}" ;;
 esac
+# tmux는 세션 이름을 접두사로도 맞추므로 세션이 있으면 정확히 일치(=)만 쓴다.
+win0="${session:+=$session}:0"
 
 # 역할은 @role로 찾고 이전 세션은 제목으로 폴백한다.
 case "$target" in
     *[!0-9.]*)
-        idx="$(tmux list-panes -t "$session:0" -F '#{pane_index} #{@role}' \
+        idx="$(tmux list-panes -t "$win0" -F '#{pane_index} #{@role}' \
                 | awk -v role="$target" '$2 == role { print $1; exit}')"
         if [ -z "$idx" ]; then
-            idx="$(tmux list-panes -t "$session:0" -F '#{pane_index} #{pane_title}' \
+            idx="$(tmux list-panes -t "$win0" -F '#{pane_index} #{pane_title}' \
                     | awk -v title="${target^^}" '$2 == title { print $1; exit}')"
         fi
         # lead는 0번 파인(조정 역할)의 별칭이다. 첫 행이 다른 역할이어도 보고가 그 파인으로 간다.
@@ -421,8 +423,11 @@ process_queue() {
             if [[ "$line" =~ $QUEUE_LINE_RE ]]; then
                 msg_id="${BASH_REMATCH[1]}" line_role="${BASH_REMATCH[2]}" line_project="${BASH_REMATCH[3]}" msg="${BASH_REMATCH[4]}"
             else
-                # 전환 전에 쌓인 기존 형식 줄은 줄 전체가 본문이다. 대조할 값이 없으므로 그대로 보낸다.
-                msg="$line" msg_id="$(new_message_id)" line_role="" line_project=""
+                # 형식이 맞지 않는 줄은 보내지 않고 실패 기록으로 옮긴다.
+                msg="$line" msg_id="$(new_message_id)" line_role="" line_project="" mismatch=malformed_line
+                # 계측 실행은 본문을 남기지 않는다(재시도 소진 경로와 같은 규칙).
+                [ -n "${TEAM_BASELINE_DIR:-}" ] ||
+                    printf '%s say: malformed queue line message=%s\n' "$(date -Is)" "$line" >> "$QUEUE_DIR/dropped.log"
             fi
             # 적재 뒤 파인의 역할·프로젝트가 바뀌었으면 엉뚱한 수신자에게 보내지 않는다.
             # 맨 앞에 보류하면 뒤 메시지까지 막히므로 실패 기록으로 옮기고 다음 줄로 넘어간다.

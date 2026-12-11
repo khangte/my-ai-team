@@ -42,6 +42,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
   - `claude --dangerously-skip-permissions`
   - `codex --dangerously-bypass-approvals-and-sandbox`
   > 파일 수정·삭제에 승인을 받지 않음 → git 관리 프로젝트나 격리 환경에서 사용
+  > 프로젝트의 `team/config.*.sh`는 설치 때 셸 코드로 실행됨 → 신뢰하는 프로젝트에서만 실행
 
 ## 팀 구성
 

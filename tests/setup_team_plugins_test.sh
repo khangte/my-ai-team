@@ -636,7 +636,7 @@ log_has 'ARG=check_for_update_on_startup=false' || fail '업데이트 확인 비
 python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json" || fail 'hooks.json 오류'
 : > "$FAKE_LOG"
 run_hook_commands "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json"
-log_has "CALL=log-hook" && log_has "ARG=dev" && log_has "ARG=$PROJECT_DIR" && log_has "ARG=--quiet" || fail 'Codex log-hook 인자 불일치'
+log_has "CALL=log-hook" && log_has "ARG=dev" && log_has "ARG=$PROJECT_DIR" || fail 'Codex log-hook 인자 불일치'
 log_has "CALL=say" && log_has "ARG=s:lead" || fail 'Codex Stop 훅 say 불일치'
 [ ! -e "$test_dir/pwned" ] || fail 'Codex 훅에서 백틱이 평가됨'
 check_hook_state_paths "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json" codex

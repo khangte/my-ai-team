@@ -36,6 +36,9 @@ prepare_codex_gstack
 prepare_codex_gstack
 root="$TEAM_SKILLS_ROOT/_assets/gstack"
 test "$(cat "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state|review"
+# 링크·환경 조건은 설치 결과(skills 디렉터리)로 판정한다. 별도 installed 마커는 만들어지지 않는다.
+test -d "$root/codex-home/skills"
+! grep -q 'gstack/installed' "$repo_dir/setup-team.sh"
 role=reviewer
 role_skills_dir="$TEAM_SKILLS_ROOT/$role/.agents/skills"
 granted=()

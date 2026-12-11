@@ -25,12 +25,9 @@ def retried_to(failure_id):
 
 
 if action == "record":
-    if len(args) == 2:
-        # 전환 중 아직 돌고 있는 이전 bin/say는 두 인자로 부른다. 이전 say는 3회 시도 소진 때만 기록했다.
-        role, message = args
-        message_id, reason, attempts = "", "retries_exhausted", 3
-    else:
-        role, message, message_id, reason, attempts = args
+    if len(args) != 5:
+        sys.exit("usage: record <path> <project> <session> <role> <message> <message_id> <reason> <attempts>")
+    role, message, message_id, reason, attempts = args
     entry = {
         "id": uuid.uuid4().hex[:16],
         "project": project,

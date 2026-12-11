@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""log-hook <역할> <프로젝트_루트> [--quiet] — 프롬프트/툴 사용을 JSONL로 기록하는 훅.
+"""log-hook <역할> <프로젝트_루트> [무시되는 추가 인자] — 프롬프트/툴 사용을 JSONL로 기록하는 훅.
 
 stdin으로 훅 JSON을 받아 $PROJECT_DIR/.team-logs/{역할}.jsonl 에 한 줄 덧붙인다.
 UserPromptSubmit(프롬프트)과 PreToolUse(툴 사용) 양쪽에서 같은 스크립트를 쓴다.
+stdout에는 아무것도 쓰지 않는다 — 훅 stdout은 harness가 응답으로 해석한다.
 
 훅은 harness가 실행하므로 여기서 죽으면 파인 동작에 영향이 간다.
 따라서 어떤 예외가 나도 로그만 포기하고 exit 0 한다 — 로깅은 관측용이지
@@ -90,12 +91,9 @@ def main():
     role = sys.argv[1] if len(sys.argv) > 1 else "unknown"
     project_dir = sys.argv[2] if len(sys.argv) > 2 else os.getcwd()
 
+    # Claude Code는 훅마다 stdin 사본을 따로 준다. stdout은 훅 응답(JSON/컨텍스트)으로
+    # 읽히므로 아무것도 쓰지 않는다. argv[3:]의 --quiet 등 남은 인자는 무시한다.
     raw = sys.stdin.read()
-    # 훅은 stdin을 그대로 통과시켜야 뒤에 붙는 훅이 같은 입력을 받는다.
-    # --quiet(Codex)는 stdout을 훅 출력으로 해석해 "Failed"를 띄우므로 통과시키지 않는다.
-    if "--quiet" not in sys.argv[3:]:
-        sys.stdout.write(raw)
-        sys.stdout.flush()
 
     data = json.loads(raw)
     event = data.get("hook_event_name") or (

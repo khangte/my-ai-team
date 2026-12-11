@@ -431,7 +431,7 @@ if say_env FAKE_CAPTURE_SCREEN="› [baseline:$(mid 3):$TID] $SECRET stuck" "$re
 
 # 큐 재시도 소진: 같은 message_id로 시도마다 새 attempt_id, 본문 없는 실패 기록만 남긴다.
 qfile="$srun/queue/bl_0_1"; mkdir -p "$srun/queue"
-printf '%s\n' "[baseline:$(mid 4):$TID] $SECRET retry" > "$qfile"
+printf '0000000000000004\t\t\t%s\n' "[baseline:$(mid 4):$TID] $SECRET retry" > "$qfile"
 say_env FAKE_CAPTURE_SCREEN="› [baseline:$(mid 4):$TID] $SECRET retry" "$repo_dir/bin/say" --drain-one bl:0.1 2>"$err" || true
 [ "$(events "$(mid 4)")" = 'attempt_started attempt_failed:input_stuck attempt_started attempt_failed:input_stuck attempt_started attempt_failed:input_stuck delivery_failed:retries_exhausted' ] \
     || fail "재시도 사건: $(events "$(mid 4)")"

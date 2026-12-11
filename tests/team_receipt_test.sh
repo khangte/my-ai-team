@@ -84,13 +84,6 @@ tmux set-environment -t rc-test SAY_BUSY_DIR "$SAY_BUSY_DIR"
 out="$(run_team retry "$f2")" || fail "④ 표식 해제 뒤 retry 실패: $out"
 clear_busy
 
-# 전환 중 이전 bin/say의 두 인자 기록도 남는다(기록 실패를 || true가 삼키면 실패가 사라진다).
-legacy="$(python3 -I "$repo_dir/lib/team-failures.py" record "$SAY_QUEUE_DIR/failures.jsonl" "$(realpath "$p")" rc-test backend 'legacy two-arg body')" \
-    && [[ "$legacy" =~ ^[0-9a-f]{16}$ ]] || fail "이전 say의 두 인자 기록 실패: $legacy"
-run_team failures | grep -q "^$legacy · backend · .* · retries_exhausted · \"legacy two-arg body\"" || fail "두 인자 기록이 목록에 없음: $(run_team failures)"
-run_team retry "$legacy" > /dev/null || fail '두 인자 기록 retry 실패'
-clear_busy
-
 # ⑤ failures에는 reason과 재제출 표시, status 실패 수에서는 재제출 항목 제외
 f3="$(record 'not retried body')"
 list="$(run_team failures)"

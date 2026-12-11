@@ -105,13 +105,16 @@ load_session() {
         return 1
     fi
     queue_dir="$(state_directory SAY_QUEUE_DIR "${SAY_QUEUE_DIR:-$HOME/.cache/team-say-queue}")"
+    busy_dir="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
+    report_dir="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
 }
 failure_journal() {
     python3 "$SCRIPT_DIR/lib/team-failures.py" "$1" "$queue_dir/failures.jsonl" "$PROJECT_DIR" "$SESSION" "${@:2}"
 }
 
-# 제출 뒤 이 시간 안에 수신 확인이 없어도 아직 미확인으로 보지 않는다. bin/say의 STARTUP_GRACE와 같아야 한다.
-RECEIPT_GRACE=45
+# 제출 뒤 이 시간 안에 수신 확인이 없어도 아직 미확인으로 보지 않는다. bin/say의 STARTUP_GRACE와 같아야 하므로 거기서 읽는다.
+RECEIPT_GRACE="$(sed -n 's/^STARTUP_GRACE=\([0-9]*\)$/\1/p' "$SCRIPT_DIR/bin/say")"
+RECEIPT_GRACE="${RECEIPT_GRACE:-45}"
 
 receipt_status() {
     # 사용법: receipt_status <busy 파일 경로> <현재 pane_pid> <@team_receipt> — 마지막 전달 한 건의 수신 상태를 출력한다.
@@ -136,7 +139,6 @@ show_status() {
     local queue_dir busy_dir runtime_dir summary failed_role failed_count failed_at
     load_session || return 1
     summary="$(failure_journal summary)" || return 1
-    busy_dir="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
     runtime_dir="$(tmux show-options -qv -t "$target" @team_runtime_dir)" || return 1
     panes="$(tmux list-panes -s -t "$target" -F '#{pane_id}|#{@role}|#{@model_info}|#{pane_dead}|#{@team_start_state}|#{session_name}:#{window_index}.#{pane_index}|#{session_id}:#{pane_id}|#{pane_pid}|#{@team_receipt}')" || return 1
     printf '세션 %s · %s\n' "$SESSION" "$PROJECT_DIR"
@@ -238,8 +240,7 @@ if [ "$action" = failures ] || [ "$action" = retry ]; then
         exit 1
     fi
     export SAY_QUEUE_DIR="$queue_dir"
-    export SAY_BUSY_DIR="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
-    export SAY_REPORT_DIR="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
+    export SAY_BUSY_DIR="$busy_dir" SAY_REPORT_DIR="$report_dir"
     # 표식을 먼저 선점해 같은 실패를 두 번 재제출하지 않는다. 동시에 실행해도 하나만 선점한다.
     new_id="$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')"
     claim_rc=0
@@ -293,13 +294,14 @@ if [ "$action" = restart-role ]; then
         # 재기동이 실패하면 파인 상태와 설정이 어긋나지 않도록 원본을 되돌린다.
         conf_backup="$(mktemp "$conf.bak.XXXXXX")"
         cat "$conf" > "$conf_backup"
+        # Ctrl+C·종료 신호로 끊겨도 설정을 되돌리고 백업을 남기지 않는다.
+        trap 'cat "$conf_backup" > "$conf"; rm -f "$conf_backup"; echo "중단돼 team/members.conf를 되돌렸습니다." >&2; exit 130' INT TERM
         cat "$tmp" > "$conf"; rm -f "$tmp"
         echo "team/members.conf의 $restart_role 줄을 $restart_model로 바꿨습니다."
     fi
     # 실행 중 세션의 say 상태 경로를 그대로 써야 큐·busy 마커가 이어진다.
     export SAY_QUEUE_DIR="$queue_dir"
-    export SAY_BUSY_DIR="$(state_directory SAY_BUSY_DIR "${SAY_BUSY_DIR:-$HOME/.cache/team-busy}")"
-    export SAY_REPORT_DIR="$(state_directory SAY_REPORT_DIR "${SAY_REPORT_DIR:-$HOME/.cache/team-say}")"
+    export SAY_BUSY_DIR="$busy_dir" SAY_REPORT_DIR="$report_dir"
     restart_rc=0
     TEAM_RESTART_ROLE="$restart_role" bash "$SCRIPT_DIR/setup-team.sh" "$PROJECT_DIR" || restart_rc=$?
     if [ -n "${conf_backup:-}" ]; then
@@ -308,6 +310,7 @@ if [ "$action" = restart-role ]; then
             echo "재기동이 실패해 team/members.conf를 원래 모델로 되돌렸습니다." >&2
         fi
         rm -f "$conf_backup"
+        trap - INT TERM
     fi
     exit "$restart_rc"
 fi

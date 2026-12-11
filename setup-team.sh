@@ -153,7 +153,7 @@ if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
     BASELINE_LOCK="$TEAM_BASELINE_DIR/setup.lock"
     trap baseline_unlock EXIT
     # 실험은 기존 세션을 종료·재사용하지 않는다.
-    if tmux has-session -t "$SESSION" 2>/dev/null; then
+    if tmux has-session -t "=$SESSION" 2>/dev/null; then
         echo -e "${RED}❌ 실험 소켓에 세션 '$SESSION'이 이미 있습니다. 새 실행 디렉터리를 쓰세요.${NC}" >&2
         exit 1
     fi
@@ -301,6 +301,12 @@ stop_hook_cmd_for_role() {
     local drain_inner
     drain_inner="export PATH=$(shell_quote "${TEAM_PATH:-$PATH}"); $(say_state_exports); sleep 1; $(shell_quote "$BIN_DIR/say") --drain-one $(shell_quote "${SESSION}:0.${pane_id#*.}")"
     local drain_cmd="tmux run-shell -b $(shell_quote "$drain_inner")"
+    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다.
+    BUSY_START_CMD="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
+    # /clear·/compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
+    BUSY_CLEAR_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
+    # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
+    RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
     # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
     STOP_DRAIN_CMD="$drain_cmd"
     if [ "$role" = "${COORD_ROLE:-lead}" ]; then
@@ -472,7 +478,6 @@ merge_team_md() {
 _merge_team_md_src() {
     # 사용법: _merge_team_md_src <파일명> <마커 이름> <표시 이름> <병합할 원본 파일>
     # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
-    # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
     # 대상이 심볼릭 링크면 링크를 따라 실제 파일에 쓴다(링크는 유지).
     local src="$4" link="$PROJECT_DIR/$1" dst
     dst="$(realpath "$link" 2>/dev/null || echo "$link")"
@@ -626,16 +631,10 @@ start_claude_in_pane() {
 
     # 훅에는 호출 시점의 파인 번호를 고정한다. 훅에서 조회하면 활성 파인이 잡힌다.
     # project 설정 소스가 제외한 rtk 훅·전역 플러그인 설정을 역할별로 다시 주입한다.
-    local log_cmd busy_start busy_clear
+    local log_cmd
     log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR")"
-    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다.
-    busy_start="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
-    # /clear·/compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
-    busy_clear="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
     # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
-    local receipt_cmd
-    receipt_cmd="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
 
     # 활성화할 플러그인을 "plugin<TAB>마켓플레이스 리포"로 넘긴다. 출처도 전달해야 플러그인을 찾는다.
     local plugin plugin_specs=()
@@ -653,8 +652,8 @@ start_claude_in_pane() {
     # 상태 경로·명령에 따옴표나 백슬래시가 있어도 깨지지 않게 직렬화는 python3 json에 맡긴다.
     local settings_file="$RUNTIME_DIR/${role}.settings.json"
     SETTINGS_ROLE="$role" SETTINGS_COORD_ROLE="${COORD_ROLE:-lead}" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
-    SETTINGS_BUSY_START="$busy_start" SETTINGS_BUSY_CLEAR="$busy_clear" SETTINGS_PLAYWRIGHT="$playwright" \
-    SETTINGS_RECEIPT_CMD="$receipt_cmd" \
+    SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" SETTINGS_PLAYWRIGHT="$playwright" \
+    SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" \
     SETTINGS_BASELINE_CMD="$(baseline_hook_cmd "$role" claude "$pane")" \
         python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
 import json
@@ -770,16 +769,15 @@ write_codex_role_agents() {
     # 공통 Stop 로직을 사용하고 로컬 훅 신뢰 승인은 기동 시 처리한다.
     [ -n "$pane_id" ] || return 0
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
-    local log_cmd hooks_json busy_clear
-    busy_clear="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
-    log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR") --quiet"
+    local log_cmd hooks_json
+    log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR")"
     # 턴 시작에 busy 마커를 만들고 보고 마커를 비운다(Claude와 동일). 직접 입력한 턴도 busy로 잡힌다. 직렬화는 python3 json에 맡긴다.
     hooks_json="$(HOOKS_LOG_CMD="$log_cmd" HOOKS_STOP_CMD="$STOP_HOOK_CMD" \
-        HOOKS_BUSY_CLEAR="$busy_clear" \
-        HOOKS_RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")" \
-        HOOKS_INTERRUPT_CMD="$busy_clear; $STOP_DRAIN_CMD" \
+        HOOKS_BUSY_CLEAR="$BUSY_CLEAR_CMD" \
+        HOOKS_RECEIPT_CMD="$RECEIPT_CMD" \
+        HOOKS_INTERRUPT_CMD="$BUSY_CLEAR_CMD; $STOP_DRAIN_CMD" \
         HOOKS_BASELINE_CMD="$(baseline_hook_cmd "$role" codex "$SESSION:$pane_id")" \
-        HOOKS_BUSY_START="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")" \
+        HOOKS_BUSY_START="$BUSY_START_CMD" \
         python3 -I - <<'PY'
 import json
 import os
@@ -842,7 +840,7 @@ start_codex_in_pane() {
     fi
     local role_codex_home="$work_dir/.codex-home"
     local gstack_env=""
-    if [ -f "$TEAM_SKILLS_ROOT/_assets/gstack/installed" ] && [ -n "$(codex_gstack_skills "$role")" ]; then
+    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills "$role")" ]; then
         gstack_env="export GSTACK_STATE_ROOT=$(shell_quote "$TEAM_SKILLS_ROOT/_assets/gstack/state") && "
     fi
     # 계측 실행은 recorder 훅을 확인하지 못하면 기동하지 않는다.
@@ -985,7 +983,7 @@ if [ -n "${USED_AGENTS[codex]:-}" ]; then
 fi
 
 # 실행 중인 파인과 생성 파일 갱신이 경합하지 않도록 기존 세션부터 종료한다.
-existing_project="$(tmux show-options -qv -t "$SESSION" @project 2>/dev/null || true)"
+existing_project="$(tmux show-options -qv -t "=$SESSION:" @project 2>/dev/null || true)"
 if [ -n "$existing_project" ] && [ "$existing_project" != "$PROJECT_DIR" ]; then
     echo -e "${RED}❌ 세션 '$SESSION'이 다른 프로젝트($existing_project)에서 실행 중입니다. SESSION을 다르게 지정하세요.${NC}" >&2
     exit 1
@@ -994,17 +992,17 @@ replace_existing_session() {
     # 기존 세션을 정리한다. 실험 모드는 세션을 절대 종료하지 않고, 있으면 거부한다(사전 점검 중 생긴 세션은 다른 실행의 것).
     # 실험 분기와 종료 분기를 나눠 두 has-session 사이에 생긴 세션이 종료로 이어지지 않게 한다.
     if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-        if tmux has-session -t "$SESSION" 2>/dev/null; then
+        if tmux has-session -t "=$SESSION" 2>/dev/null; then
             echo -e "${RED}❌ 실험 소켓에 세션 '$SESSION'이 이미 있습니다. 새 실행 디렉터리를 쓰세요.${NC}" >&2
             return 1
         fi
         return 0
     fi
-    tmux has-session -t "$SESSION" 2>/dev/null || return 0
-    tmux kill-session -t "$SESSION"
+    tmux has-session -t "=$SESSION" 2>/dev/null || return 0
+    tmux kill-session -t "=$SESSION"
     # 비동기 정리가 끝나기 전에 같은 이름으로 세션을 재생성하지 않도록 기다린다.
     for _ in $(seq 1 20); do
-        tmux has-session -t "$SESSION" 2>/dev/null || break
+        tmux has-session -t "=$SESSION" 2>/dev/null || break
         sleep 0.2
     done
     echo ""
@@ -1453,7 +1451,7 @@ for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
         link_plugin_skills "$plugin" "$plugin_root" $role_skill_list
     done
     gstack_skills="$(codex_gstack_skills "$role")"
-    if [ -n "$gstack_skills" ] && [ -f "$TEAM_SKILLS_ROOT/_assets/gstack/installed" ]; then
+    if [ -n "$gstack_skills" ] && [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ]; then
         link_plugin_skills gstack "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" $gstack_skills
     fi
     echo "  $role: ${granted[*]:-(Codex 역할별 스킬 없음)}"

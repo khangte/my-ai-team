@@ -63,6 +63,8 @@ chmod +x "$test_dir/bin/tmux"
 export PATH="$test_dir/bin:$PATH"
 export SAY_BUSY_DIR="$test_dir/busy"
 export SAY_REPORT_DIR="$test_dir/report"
+# 큐 줄 형식(id, 역할·프로젝트 대조 없음, 본문)으로 적재한다.
+ql() { local i=0 b; for b; do printf '%016x\t\t\t%s\n' "$((++i))" "$b"; done; }
 export SAY_QUEUE_DIR="$test_dir/queue"
 export FAKE_TMUX_LOG="$test_dir/tmux.log"
 export FAKE_ENTER_COUNT_FILE="$test_dir/enter-count"
@@ -101,7 +103,7 @@ test "$(cat "$FAKE_ENTER_COUNT_FILE")" -eq 3
 # 큐 전송의 첫 deliver가 실패해도 dequeue하지 않고 다음 루프에서 재시도한다.
 rm -f "$test_dir/busy/_7__12"
 printf '0\n' > "$FAKE_ENTER_COUNT_FILE"
-printf '%s\n' 'queued retry message' > "$test_dir/queue/demo_0_1"
+ql 'queued retry message' > "$test_dir/queue/demo_0_1"
 FAKE_CAPTURE_MSG='queued retry message' FAKE_TMUX_STICKY_UNTIL=5 \
     FAKE_TMUX_STATE='$7:%13' "$repo_dir/bin/say" --drain demo:0.1
 
@@ -115,7 +117,7 @@ test "$(cat "$FAKE_ENTER_COUNT_FILE")" -ge 6
 
 # 살아 있는 owner의 lock은 오래됐더라도 회수하지 않는다.
 rm -f "$test_dir/busy/_7__11"
-printf '%s\n' 'must stay queued' > "$test_dir/queue/demo_0_1"
+ql 'must stay queued' > "$test_dir/queue/demo_0_1"
 mkdir "$test_dir/queue/demo_0_1.lock"
 printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$test_dir/queue/demo_0_1.lock/owner"
 touch -d '10 seconds ago' "$test_dir/queue/demo_0_1.lock"
@@ -127,7 +129,7 @@ rm -f "$test_dir/queue/demo_0_1.lock/owner" "$test_dir/queue/demo_0_1"
 rmdir "$test_dir/queue/demo_0_1.lock"
 
 # PID owner가 없는 오래된 lock도 --drain이 회수하고 기존 큐만 전달한다.
-printf '%s\n' 'queued message' > "$test_dir/queue/demo_0_1"
+ql 'queued message' > "$test_dir/queue/demo_0_1"
 mkdir "$test_dir/queue/demo_0_1.lock"
 touch -d '10 seconds ago' "$test_dir/queue/demo_0_1.lock"
 FAKE_TMUX_STATE='$7:%11' "$repo_dir/bin/say" --drain demo:0.1
@@ -143,11 +145,11 @@ test "$(grep -c 'queued message' "$test_dir/tmux.log")" -eq 1
 
 # Stop 훅용 drain-one은 FIFO의 첫 메시지만 전달하고 나머지는 다음 Stop까지 보존한다.
 rm -f "$test_dir/busy/_7__11"
-printf '%s\n' 'first after stop' 'second after stop' > "$test_dir/queue/demo_0_1"
+ql 'first after stop' 'second after stop' > "$test_dir/queue/demo_0_1"
 FAKE_TMUX_STATE='$7:%11' "$repo_dir/bin/say" --drain-one demo:0.1
 test -s "$test_dir/queue/demo_0_1"
 test "$(wc -l < "$test_dir/queue/demo_0_1")" -eq 1
-test "$(sed -n '1p' "$test_dir/queue/demo_0_1")" = 'second after stop'
+test "$(sed -n '1p' "$test_dir/queue/demo_0_1")" = $'0000000000000002\t\t\tsecond after stop'
 test "$(grep -c 'first after stop' "$test_dir/tmux.log")" -eq 1
 test "$(grep -c 'second after stop' "$test_dir/tmux.log" || true)" -eq 0
 test ! -e "$test_dir/queue/demo_0_1.lock"
@@ -162,7 +164,7 @@ test ! -e "$test_dir/queue/demo_0_1"
 
 # 인터럽트 문구가 남아 있어도 스피너가 돌면(새 턴 진행 중) busy로 본다.
 touch "$test_dir/busy/_7__15"
-printf '%s\n' 'wait for turn' > "$test_dir/queue/demo_0_1"
+ql 'wait for turn' > "$test_dir/queue/demo_0_1"
 FAKE_CAPTURE_SCREEN=$'  ⎿  Interrupted · What should Claude do instead?\n> next task\n✻ Working… (3s · esc to interrupt)' \
     FAKE_TMUX_STATE='$7:%15' "$repo_dir/bin/say" --drain-one demo:0.1
 test -f "$test_dir/busy/_7__15"
@@ -171,7 +173,7 @@ rm -f "$test_dir/queue/demo_0_1"
 
 # Codex의 작업 중 표시는 Claude와 같은 경과시간 형식이므로 마커를 유지한다.
 touch "$test_dir/busy/_7__16"
-printf '%s\n' 'wait for Codex turn' > "$test_dir/queue/demo_0_1"
+ql 'wait for Codex turn' > "$test_dir/queue/demo_0_1"
 FAKE_CAPTURE_SCREEN='• Planning work screen capture (13s • esc to interrupt)' \
     FAKE_TMUX_STATE='$7:%16' "$repo_dir/bin/say" --drain-one demo:0.1
 test -f "$test_dir/busy/_7__16"
@@ -187,7 +189,7 @@ test ! -e "$test_dir/queue/demo_0_1"
 
 # 스피너가 아직 렌더되지 않은 시작 직후에는 마커를 유지한다.
 touch "$test_dir/busy/_7__18"
-printf '%s\n' 'within startup grace' > "$test_dir/queue/demo_0_1"
+ql 'within startup grace' > "$test_dir/queue/demo_0_1"
 FAKE_TMUX_STATE='$7:%18' "$repo_dir/bin/say" --drain-one demo:0.1
 test -f "$test_dir/busy/_7__18"
 test -s "$test_dir/queue/demo_0_1"
@@ -216,7 +218,7 @@ for prompt in '>' '›'; do
 done
 
 # 같은 내용의 연속 항목도 각각 3회까지만 시도하고 로그를 남긴 뒤 제거한다.
-printf '%s\n' 'permanent queued failure' 'permanent queued failure' > "$test_dir/queue/demo_0_1"
+ql 'permanent queued failure' 'permanent queued failure' > "$test_dir/queue/demo_0_1"
 for expected_count in 3 6; do
     FAKE_CAPTURE_SCREEN='› permanent queued failure' FAKE_TMUX_STATE='$7:%19' \
         FAKE_PROJECT="$test_dir" FAKE_ROLE=architect \
@@ -232,7 +234,7 @@ summary="$(python3 "$repo_dir/lib/team-failures.py" summary "$journal" "$test_di
 [[ -z "$(python3 "$repo_dir/lib/team-failures.py" summary "$journal" "$test_dir/other" demo)" ]]
 
 # 백그라운드 watcher도 상한에서 종료하고 stderr와 무관하게 폐기 로그를 보존한다.
-printf '%s\n' 'background queued failure' > "$test_dir/queue/demo_0_1"
+ql 'background queued failure' > "$test_dir/queue/demo_0_1"
 FAKE_CAPTURE_SCREEN='> background queued failure' FAKE_TMUX_STATE='$7:%20' \
     "$repo_dir/bin/say" --drain demo:0.1
 for _ in $(seq 1 100); do
@@ -285,7 +287,7 @@ grep -q 'recreated state dir message' "$test_dir/tmux.log" && test -d "$xdg/.cac
 echo 'say tests passed'
 
 # 오래된 busy 마커라도 현재 스피너가 동작 중이면 Stop의 drain은 큐를 보존한다.
-printf '%s\n' 'long-running turn message' > "$SAY_QUEUE_DIR/demo_0_1"
+ql 'long-running turn message' > "$SAY_QUEUE_DIR/demo_0_1"
 touch -d '31 minutes ago' "$SAY_BUSY_DIR/_7__33"
 FAKE_CAPTURE_SCREEN='(1860s · working)' FAKE_TMUX_STATE='$7:%33' \
     timeout 5s "$repo_dir/bin/say" --drain-one demo:0.1
@@ -293,7 +295,7 @@ test -s "$SAY_QUEUE_DIR/demo_0_1"
 ! grep -q 'long-running turn message' "$FAKE_TMUX_LOG"
 
 # 시작 훅으로 확인한 턴은 화면에 스피너가 없어도 시간이 지났다는 이유로 유휴가 되지 않는다.
-printf '%s\n' 'hook-owned turn message' > "$SAY_QUEUE_DIR/demo_0_1"
+ql 'hook-owned turn message' > "$SAY_QUEUE_DIR/demo_0_1"
 printf '%s\n' hook > "$SAY_BUSY_DIR/_7__34"
 touch -d '2 minutes ago' "$SAY_BUSY_DIR/_7__34"
 FAKE_CAPTURE_SCREEN='working without a spinner' FAKE_TMUX_STATE='$7:%34' \
@@ -308,9 +310,9 @@ test ! -s "$SAY_QUEUE_DIR/demo_0_1"
 grep -q 'hook-owned turn message' "$FAKE_TMUX_LOG"
 
 # 강제 종료된 파인에는 전송하지 않으며 재기동에서 처리할 수 있도록 큐를 남긴다.
-printf '%s\n' 'preserve after pane exit' > "$SAY_QUEUE_DIR/demo_0_1"
+ql 'preserve after pane exit' > "$SAY_QUEUE_DIR/demo_0_1"
 FAKE_PANE_DEAD=1 FAKE_TMUX_STATE='$7:%34' timeout 5s "$repo_dir/bin/say" --drain-one demo:0.1
-test "$(cat "$SAY_QUEUE_DIR/demo_0_1")" = 'preserve after pane exit'
+test "$(cat "$SAY_QUEUE_DIR/demo_0_1")" = $'0000000000000001\t\t\tpreserve after pane exit'
 if grep -q 'preserve after pane exit' "$FAKE_TMUX_LOG"; then exit 1; fi
 
 # ── 수신 상태·복구 (Phase 1) ─────────────────────────────────
@@ -345,12 +347,11 @@ FAKE_ROLE=reviewer FAKE_PROJECT=/p SAY_MESSAGE_ID=00000000000000a4 FAKE_TMUX_STA
 grep -q 00000000000000a4 "$test_dir/enq.err" || { echo '④ 안내문에 id 없음'; exit 1; }
 rm -rf "$q" "$q.lock"
 
-# ⑤ 기존 형식(본문만) 줄은 그대로 전달하고 새 id로 제출 기록을 남긴다.
+# ⑤ 형식이 맞지 않는 줄은 보내지 않고 dropped.log에 남기며 큐에서 지운다.
 printf '%s\n' 'legacy line body' > "$q"
 FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' "$repo_dir/bin/say" --drain-one demo:0.1
-grep -q -- '-l -- legacy line body$' "$FAKE_TMUX_LOG" || { echo '⑤ 기존 형식 줄 전달 실패'; exit 1; }
-read -r p_id _ p_to _ < "$SAY_BUSY_DIR/_7__53.pending"
-[[ "$p_id" =~ ^[0-9a-f]{16}$ ]] && [ "$p_to" = backend ] || { echo "⑤ 기존 형식 제출 기록 불일치: $p_id $p_to"; exit 1; }
+! grep -q -- 'legacy line body' "$FAKE_TMUX_LOG" || { echo '⑤ 형식 불일치 줄이 전송됨'; exit 1; }
+grep -q 'malformed queue line message=legacy line body' "$SAY_QUEUE_DIR/dropped.log" || { echo '⑤ dropped.log 기록 없음'; exit 1; }
 test ! -s "$q"
 
 # ⑥ 큐 줄 역할 ≠ 파인 역할이면 보내지 않고 원래 역할로 실패 기록, 뒤 줄은 전달한다. ⑦ 프로젝트도 같다.
