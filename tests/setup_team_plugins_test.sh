@@ -851,6 +851,21 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
         ! g -C "$repo" -c user.name=x "$c" -m x 2>/dev/null || fail "guard가 git $c를 통과시킴"
     done
     [ -z "$(git -C "$repo" log --oneline 2>/dev/null)" ] || fail 'guard 우회로 커밋이 생김'
+    # guard 사본이 PATH에 둘이어도 서로를 exec하며 멈추지 않고 실제 git을 찾는다.
+    mkdir -p "$test_dir/guard2"; cp "$repo_dir/bin/guard/git" "$test_dir/guard2/git"
+    PATH="$test_dir/guard2:$repo_dir/bin/guard:$PATH" timeout 10 git -C "$repo" status >/dev/null \
+        || fail 'guard 사본 둘이 PATH에 있을 때 git이 실패하거나 멈춤'
+    # 표식 도입 전 구 guard 사본이 섞여 있어도 어느 순서든 멈추지 않는다.
+    mkdir -p "$test_dir/guard3"; sed '/ai-setup-guard/d' "$repo_dir/bin/guard/git" > "$test_dir/guard3/git"; chmod +x "$test_dir/guard3/git"
+    PATH="$repo_dir/bin/guard:$test_dir/guard3:$PATH" timeout 10 git -C "$repo" status >/dev/null || fail '신 guard 뒤 구 guard에서 실패하거나 멈춤'
+    PATH="$test_dir/guard3:$repo_dir/bin/guard:$PATH" timeout 10 git -C "$repo" status >/dev/null || fail '구 guard 뒤 신 guard에서 실패하거나 멈춤'
+    # 실제 git이 없으면 멈추지 않고 guard 메시지와 함께 127로 끝난다. guard가 쓰는 bash·dirname·grep만 PATH에 둔다.
+    mkdir -p "$test_dir/tools"
+    for c in bash dirname grep; do ln -sf "$(command -v "$c")" "$test_dir/tools/$c"; done
+    tmo="$(command -v timeout)"; rc=0
+    err="$(PATH="$test_dir/guard2:$repo_dir/bin/guard:$test_dir/tools" "$tmo" 10 "$repo_dir/bin/guard/git" status 2>&1 >/dev/null)" || rc=$?
+    [ "$rc" = 127 ] || fail "실제 git이 없을 때 종료 코드 $rc (127 기대)"
+    expect_in 'git을 찾을 수 없음' "$err"
 )
 
 printf 'setup-team 플러그인·재사용·기동 대기 테스트 통과\n'
