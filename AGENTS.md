@@ -1,1 +1,1 @@
-team/common/AGENTS.md
+team/project-root/AGENTS.md

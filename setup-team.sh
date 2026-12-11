@@ -429,11 +429,13 @@ fence_strip() {
 # ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude·Codex 공용) ──
 merge_team_md() {
     # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
-    # 원본은 team/common/<파일명>이다. 저장소 자체 문서는 다른 프로젝트로 복사하지 않는다.
+    # 원본은 team/project-root/<파일명>이다. 저장소 자체 문서는 다른 프로젝트로 복사하지 않는다.
     # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
-    local src="$SCRIPT_DIR/team/common/$1" dst="$PROJECT_DIR/$1"
+    # 대상이 심볼릭 링크면 링크를 따라 실제 파일에 쓴다(링크는 유지).
+    local src="$SCRIPT_DIR/team/project-root/$1" link="$PROJECT_DIR/$1" dst
+    dst="$(realpath "$link" 2>/dev/null || echo "$link")"
     [ -f "$src" ] || return 0
-    [ "$(realpath "$src")" != "$(realpath "$dst" 2>/dev/null || echo "$dst")" ] || return 0
+    [ "$(realpath "$src")" != "$dst" ] || return 0
 
     local begin="<!-- ai-setup:$2:start -->"
     local end="<!-- ai-setup:$2:end -->"
@@ -447,15 +449,25 @@ merge_team_md() {
         echo -e "${YELLOW}  ⚠️ $dst 에 끝 마커($end)가 없어 병합을 건너뜀${NC}"
         return 0
     fi
+    # 블록 밖에 이미 있는 @import 줄은 블록 내용에서 뺀다(import 중복 방지). 다른 줄은 그대로 둔다.
+    local body; body="$(mktemp)"
+    if [ -f "$dst" ]; then
+        awk 'FILENAME != ARGV[2] { seen[$0] = 1; next } !(/^@/ && ($0 in seen))' \
+            <(awk -v b="$begin" -v e="$end" 'index($0, b) { skip = 1; next } index($0, e) { skip = 0; next } !skip' "$dst" | fence_strip /dev/stdin) \
+            "$src" > "$body"
+    else
+        cp "$src" "$body"
+    fi
     if [ -f "$dst" ] && grep -qF "$begin" "$dst"; then
-        awk -v b="$begin" -v e="$end" -v f="$src" '
+        awk -v b="$begin" -v e="$end" -v f="$body" '
             index($0, b) { print; while ((getline line < f) > 0) print line; skip = 1; next }
             index($0, e) { skip = 0 }
             !skip
         ' "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
     else
-        { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$src"; printf '%s\n' "$end"; } >> "$dst"
+        { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$body"; printf '%s\n' "$end"; } >> "$dst"
     fi
+    rm -f "$body"
     echo -e "${GREEN}  ✅ $3을 $dst 에 병합${NC}"
 }
 
@@ -1116,7 +1128,10 @@ step "Claude — 런타임 준비 (공통 지침 병합·역할별 스킬 제한
 # 배분은 CLAUDE_{플러그인}_SKILL_SETS를 따른다. 스킬이 없어도 역할 cwd는 만든다.
 # 전역 규칙은 홈 아래 프로젝트에서 자동 상속하므로 별도로 주입하지 않는다.
 
-merge_team_md CLAUDE.md team "팀 공통 지침"
+# CLAUDE.md와 AGENTS.md가 같은 실제 파일이면 CLAUDE.md의 @AGENTS.md가 자기 자신을 import하게 되므로 건너뛴다.
+if [ "$(realpath "$PROJECT_DIR/CLAUDE.md" 2>/dev/null || echo c)" != "$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || echo a)" ]; then
+    merge_team_md CLAUDE.md team "팀 공통 지침"
+fi
 # CLAUDE.md가 @AGENTS.md를 import하므로 Claude 전용 팀에도 공급자와 무관하게 병합한다.
 merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)"
 

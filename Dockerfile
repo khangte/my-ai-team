@@ -50,6 +50,5 @@ COPY --chown=user:user setup-team.sh /opt/ai-setup/setup-team.sh
 COPY --chown=user:user team /opt/ai-setup/team
 COPY --chown=user:user bin /opt/ai-setup/bin
 COPY --chown=user:user lib /opt/ai-setup/lib
-COPY --chown=user:user CLAUDE.md AGENTS.md /opt/ai-setup/
 
 CMD ["bash"]

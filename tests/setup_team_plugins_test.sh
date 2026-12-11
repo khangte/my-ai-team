@@ -680,28 +680,28 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
 # ── 공통 지침 병합: 사용자 내용 보존, 재실행은 블록만 갱신 ─────────
 (
     SCRIPT_DIR="$test_dir/mdsrc" PROJECT_DIR="$test_dir/mdproj"
-    mkdir -p "$SCRIPT_DIR/team/common" "$PROJECT_DIR"
+    mkdir -p "$SCRIPT_DIR/team/project-root" "$PROJECT_DIR"
     printf '저장소 자체 지침\n' > "$SCRIPT_DIR/AGENTS.md"
-    printf 'v1\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
+    printf 'v1\n' > "$SCRIPT_DIR/team/project-root/AGENTS.md"
     printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
     merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null
-    printf 'v2\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
+    printf 'v2\n' > "$SCRIPT_DIR/team/project-root/AGENTS.md"
     merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null
     [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\nv2\n<!-- ai-setup:codex:end -->')" ] || fail "공통 지침 병합 결과 오류: $(cat "$PROJECT_DIR/AGENTS.md")"
     # 끝 마커가 없으면 사용자 내용을 지우지 않고 병합을 건너뛴다.
     printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용\n' > "$PROJECT_DIR/AGENTS.md"
     merge_team_md AGENTS.md codex x >/dev/null
     [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용')" ] || fail '끝 마커 누락 시 내용이 변경됨'
-    # 원본은 team/common이며 저장소 자체 AGENTS.md는 복사하지 않는다.
+    # 원본은 team/project-root이며 저장소 자체 AGENTS.md는 복사하지 않는다.
     printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
     merge_team_md AGENTS.md codex x >/dev/null
     expect_not_in '저장소 자체 지침' "$(cat "$PROJECT_DIR/AGENTS.md")"
     # 저장소 루트 AGENTS.md가 원본 링크면 자기 자신에 병합하지 않는다.
-    ( PROJECT_DIR="$SCRIPT_DIR"; ln -sf team/common/AGENTS.md "$SCRIPT_DIR/AGENTS.md"
+    ( PROJECT_DIR="$SCRIPT_DIR"; ln -sf team/project-root/AGENTS.md "$SCRIPT_DIR/AGENTS.md"
       merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$SCRIPT_DIR/team/common/AGENTS.md")" = v2 ] || fail '원본 링크에 병합함' )
+      [ "$(cat "$SCRIPT_DIR/team/project-root/AGENTS.md")" = v2 ] || fail '원본 링크에 병합함' )
     # import가 이미 있으면 CLAUDE.md에 같은 줄을 다시 병합하지 않는다.
-    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/common/CLAUDE.md"
+    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/project-root/CLAUDE.md"
     printf '# CLAUDE.md\n\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
     merge_team_md CLAUDE.md team x >/dev/null
     [ "$(cat "$PROJECT_DIR/CLAUDE.md")" = "$(printf '# CLAUDE.md\n\n@AGENTS.md')" ] || fail 'import 중복 병합'
@@ -717,6 +717,27 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
     printf '```\nx\n```\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
     merge_team_md CLAUDE.md team x >/dev/null
     ! grep -qF 'ai-setup:team:start' "$PROJECT_DIR/CLAUDE.md" || fail '펜스 뒤 실제 import를 무시함'
+    # 대상이 심볼릭 링크면 링크를 유지한 채 실제 파일에 병합하고 재실행해도 같다.
+    mkdir -p "$test_dir/lnk"; printf 'real\n' > "$test_dir/lnk/real.md"
+    ( PROJECT_DIR="$test_dir/lnk"; ln -sf real.md "$PROJECT_DIR/AGENTS.md"
+      for _ in 1 2; do merge_team_md AGENTS.md codex x >/dev/null; done
+      [ -L "$PROJECT_DIR/AGENTS.md" ] || fail '병합이 링크를 일반 파일로 바꿈'
+      [ "$(grep -c 'ai-setup:codex:start' "$PROJECT_DIR/real.md")" = 1 ] || fail '링크 대상 병합이 멱등하지 않음' )
+    # CLAUDE.md가 AGENTS.md로의 링크면 자기 import를 쓰지 않도록 CLAUDE.md 병합을 건너뛴다(호출부 가드와 같은 조건).
+    ( PROJECT_DIR="$test_dir/lnk2"; mkdir -p "$PROJECT_DIR"; printf 'a\n' > "$PROJECT_DIR/AGENTS.md"; ln -sf AGENTS.md "$PROJECT_DIR/CLAUDE.md"
+      grep -qF 'if [ "$(realpath "$PROJECT_DIR/CLAUDE.md"' "$script" || fail 'CLAUDE.md 동일 파일 가드 없음'
+      [ "$(realpath "$PROJECT_DIR/CLAUDE.md")" = "$(realpath "$PROJECT_DIR/AGENTS.md")" ] )
+    # 원본이 늘어도 블록 밖의 맨 @AGENTS.md 줄이 있으면 import를 중복하지 않고 블록은 갱신한다.
+    printf '@AGENTS.md\n추가\n' > "$SCRIPT_DIR/team/project-root/CLAUDE.md"
+    printf '# CLAUDE.md\n\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
+    for _ in 1 2; do merge_team_md CLAUDE.md team x >/dev/null; done
+    [ "$(grep -c '^@AGENTS.md$' "$PROJECT_DIR/CLAUDE.md")" = 1 ] || fail 'import 중복'
+    grep -qx '추가' "$PROJECT_DIR/CLAUDE.md" || fail '블록 내용 미갱신'
+    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/project-root/CLAUDE.md"
+    # 처음부터 만든 파일에 두 번째 병합해도 블록 내용이 비지 않는다(블록 밖이 빈 경우).
+    rm -f "$PROJECT_DIR/CLAUDE.md"
+    for _ in 1 2; do merge_team_md CLAUDE.md team x >/dev/null; done
+    [ "$(grep -c '^@AGENTS.md$' "$PROJECT_DIR/CLAUDE.md")" = 1 ] || fail '재병합 시 블록 내용이 비었음'
     # import가 없으면 블록으로 병합한다.
     printf '# CLAUDE.md\n' > "$PROJECT_DIR/CLAUDE.md"
     merge_team_md CLAUDE.md team x >/dev/null
@@ -726,8 +747,8 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
 # Claude 전용 팀도 CLAUDE.md가 @AGENTS.md를 import하므로 AGENTS.md 병합은 공급자 블록 밖(들여쓰기 없음)에서 한 번 호출한다.
 [ "$(grep -c '^merge_team_md AGENTS.md ' "$script")" = 1 ] || fail 'AGENTS.md 병합이 최상위에서 한 번 호출되지 않음'
 a_line="$(grep -n '^merge_team_md AGENTS.md ' "$script" | cut -d: -f1)"
-c_line="$(grep -n '^merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
-[ "$((a_line - c_line))" -le 2 ] || fail 'AGENTS.md 병합이 CLAUDE.md 병합과 떨어져 있음'
+c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
+[ "$((a_line - c_line))" -le 4 ] || fail 'AGENTS.md 병합이 CLAUDE.md 병합과 떨어져 있음'
 
 # ── 인계 표 렌더링 (Phase 2) ────────────────────────────────────
 (

@@ -91,9 +91,10 @@ reviewer|gpt-6.1-sol|medium
 
 | 설정 파일 | 적용 방식 |
 | --- | --- |
-| `CLAUDE.md`·`AGENTS.md` | 저장소의 공통 규칙을 대상 프로젝트의 같은 이름 파일에 마커 블록으로 병합 |
+| `team/project-root/CLAUDE.md`·`AGENTS.md` | 대상 프로젝트 루트의 같은 이름 파일에 마커 블록으로 병합(심볼릭 링크면 실제 파일에 병합, 이미 있는 `@import` 줄은 중복하지 않음) |
 | `team/{역할}.md` | 프로젝트 파일을 우선 사용하고, 없으면 저장소 기본 지침 사용 |
 | `team/common.md` | 모든 역할 지침 뒤에 붙는 팀 공통 지침. 프로젝트 파일 우선 |
+| `team/comms.md` | 모든 역할 지침에 항상 붙는 팀 통신 규칙. 프로젝트가 덮어쓸 수 없음 |
 | `team/config.claude.sh`·`team/config.codex.sh` | 역할별 스킬·플러그인 배분. 프로젝트 파일이 있으면 기본 배분표를 통째로 대체 |
 
 - 역할 지침 전달: Claude는 `--append-system-prompt-file`, Codex는 `.team/{역할}/AGENTS.md` 생성
@@ -159,12 +160,14 @@ ai-setup/
 │   └── guard/git        # 0번 외 파인의 커밋 계열 git 명령 차단
 ├── lib/                 # 설치·실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl·mac·docker)
-├── team/                # 기본 팀 구성·역할 지침·스킬 배분표
-├── CLAUDE.md·AGENTS.md  # 대상 프로젝트에 병합되는 공통 규칙
+├── team/                # 기본 팀 구성·역할 지침·스킬 배분표 (project-root/: 대상 프로젝트 루트에 병합되는 파일)
+├── CLAUDE.md·AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/project-root/AGENTS.md 심볼릭 링크)
 ├── Dockerfile
 ├── tests/
 └── docs/                # 가이드·설계 계획·리뷰 판정
 ```
+
+> 이 저장소 개발 시 루트 `AGENTS.md`가 심볼릭 링크이므로, `core.symlinks`를 끈 네이티브 Windows 체크아웃은 지원하지 않는다(WSL·macOS·Linux는 정상, 대상 프로젝트는 영향 없음).
 
 ## 참고 문서
 
