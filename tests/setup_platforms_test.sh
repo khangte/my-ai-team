@@ -12,7 +12,7 @@ fail() {
 }
 
 real_tmux="$(command -v tmux || true)"
-real_git="$(command -v git)"   # 아래 스텁이 git을 가린다
+real_git="$(PATH="${PATH//"$repo_dir/bin/guard:"/}" command -v git)"   # 아래 스텁과 팀 파인의 bin/guard 래퍼가 git을 가린다
 
 # 외부 도구 스텁: 설치돼 있는 것처럼 동작해 실제 설치가 일어나지 않게 한다.
 stub="$test_dir/stub"
@@ -115,7 +115,7 @@ export SETUP_ALLOW_NON_DARWIN=1
 write_members "$proj/team/members.conf" claude-x gpt-x
 out="$("$repo_dir/install/mac.sh" "$proj")"
 grep -q '설치 대상 공급자: claude codex' <<< "$out" || fail 'mac 혼합 팀 판독 실패'
-grep -q "$stub/bin/bash $repo_dir/setup-team.sh $proj" <<< "$out" || fail 'Homebrew bash 실행 안내 누락'
+grep -qF "$stub/bin/bash $repo_dir/setup-team.sh $proj" <<< "$out" || fail 'Homebrew bash 실행 안내 누락'
 ! grep -q 'install' "$test_dir/brew.log" || fail '이미 있는 의존성을 재설치함'
 # bash 3.x만 있으면 거짓 성공 없이 실패해야 한다.
 printf '#!/bin/bash\necho 3\n' > "$stub/bin/bash"
