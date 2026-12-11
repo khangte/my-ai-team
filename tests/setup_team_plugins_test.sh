@@ -14,7 +14,7 @@ load_functions plugin_skill_set provider_plugin_needed claude_plugin_dir codex_p
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
     link_owned_skill say_state_exports baseline_hook_cmd stop_hook_cmd_for_role write_codex_role_agents shell_quote \
-    start_claude_in_pane role_in role_prompt_content handoff_rows merge_team_md ensure_playwright_browser role_path
+    start_claude_in_pane role_in role_prompt_content handoff_rows fence_strip merge_team_md ensure_playwright_browser role_path
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
@@ -680,21 +680,54 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
 # ── 공통 지침 병합: 사용자 내용 보존, 재실행은 블록만 갱신 ─────────
 (
     SCRIPT_DIR="$test_dir/mdsrc" PROJECT_DIR="$test_dir/mdproj"
-    mkdir -p "$SCRIPT_DIR" "$PROJECT_DIR"
-    printf 'v1\n' > "$SCRIPT_DIR/AGENTS.md"
+    mkdir -p "$SCRIPT_DIR/team/common" "$PROJECT_DIR"
+    printf '저장소 자체 지침\n' > "$SCRIPT_DIR/AGENTS.md"
+    printf 'v1\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
     printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
     merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null
-    printf 'v2\n' > "$SCRIPT_DIR/AGENTS.md"
+    printf 'v2\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
     merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null
     [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\nv2\n<!-- ai-setup:codex:end -->')" ] || fail "공통 지침 병합 결과 오류: $(cat "$PROJECT_DIR/AGENTS.md")"
     # 끝 마커가 없으면 사용자 내용을 지우지 않고 병합을 건너뛴다.
     printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용\n' > "$PROJECT_DIR/AGENTS.md"
     merge_team_md AGENTS.md codex x >/dev/null
     [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용')" ] || fail '끝 마커 누락 시 내용이 변경됨'
-    # 저장소 자신이 프로젝트면 병합하지 않는다.
-    PROJECT_DIR="$SCRIPT_DIR"; merge_team_md AGENTS.md codex x >/dev/null
-    [ "$(cat "$SCRIPT_DIR/AGENTS.md")" = v2 ] || fail '저장소 원본에 병합함'
+    # 원본은 team/common이며 저장소 자체 AGENTS.md는 복사하지 않는다.
+    printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
+    merge_team_md AGENTS.md codex x >/dev/null
+    expect_not_in '저장소 자체 지침' "$(cat "$PROJECT_DIR/AGENTS.md")"
+    # 저장소 루트 AGENTS.md가 원본 링크면 자기 자신에 병합하지 않는다.
+    ( PROJECT_DIR="$SCRIPT_DIR"; ln -sf team/common/AGENTS.md "$SCRIPT_DIR/AGENTS.md"
+      merge_team_md AGENTS.md codex x >/dev/null
+      [ "$(cat "$SCRIPT_DIR/team/common/AGENTS.md")" = v2 ] || fail '원본 링크에 병합함' )
+    # import가 이미 있으면 CLAUDE.md에 같은 줄을 다시 병합하지 않는다.
+    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/common/CLAUDE.md"
+    printf '# CLAUDE.md\n\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
+    merge_team_md CLAUDE.md team x >/dev/null
+    [ "$(cat "$PROJECT_DIR/CLAUDE.md")" = "$(printf '# CLAUDE.md\n\n@AGENTS.md')" ] || fail 'import 중복 병합'
+    # 코드 펜스 안의 @AGENTS.md 예시는 활성 import가 아니므로 병합한다.
+    printf '# CLAUDE.md\n\n```\n@AGENTS.md\n```\n' > "$PROJECT_DIR/CLAUDE.md"
+    merge_team_md CLAUDE.md team x >/dev/null
+    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail '펜스 예시를 import로 오인해 병합 생략'
+    # 4중 백틱 펜스 안에 3중 백틱이 있어도 예시는 활성 import가 아니다.
+    printf '# CLAUDE.md\n\n````md\n```\n@AGENTS.md\n```\n````\n' > "$PROJECT_DIR/CLAUDE.md"
+    merge_team_md CLAUDE.md team x >/dev/null
+    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail '중첩 펜스 예시를 import로 오인'
+    # 펜스가 닫힌 뒤의 실제 import는 활성이다.
+    printf '```\nx\n```\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
+    merge_team_md CLAUDE.md team x >/dev/null
+    ! grep -qF 'ai-setup:team:start' "$PROJECT_DIR/CLAUDE.md" || fail '펜스 뒤 실제 import를 무시함'
+    # import가 없으면 블록으로 병합한다.
+    printf '# CLAUDE.md\n' > "$PROJECT_DIR/CLAUDE.md"
+    merge_team_md CLAUDE.md team x >/dev/null
+    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail 'import 없는 CLAUDE.md 병합 누락'
 )
+
+# Claude 전용 팀도 CLAUDE.md가 @AGENTS.md를 import하므로 AGENTS.md 병합은 공급자 블록 밖(들여쓰기 없음)에서 한 번 호출한다.
+[ "$(grep -c '^merge_team_md AGENTS.md ' "$script")" = 1 ] || fail 'AGENTS.md 병합이 최상위에서 한 번 호출되지 않음'
+a_line="$(grep -n '^merge_team_md AGENTS.md ' "$script" | cut -d: -f1)"
+c_line="$(grep -n '^merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
+[ "$((a_line - c_line))" -le 2 ] || fail 'AGENTS.md 병합이 CLAUDE.md 병합과 떨어져 있음'
 
 # ── 인계 표 렌더링 (Phase 2) ────────────────────────────────────
 (
@@ -772,11 +805,13 @@ grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경
     PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" MEMBER_NAMES=(writer researcher) COORD_ROLE=writer
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR/team" "$TEAM_DIR"; printf '# role body\n' > "$test_dir/role.md"
-    printf '저장소 공통\n' > "$TEAM_DIR/common.md"
+    printf '저장소 공통\n' > "$TEAM_DIR/common.md"; printf '## 팀 통신\n팀 통신 규칙본\n' > "$TEAM_DIR/comms.md"
     expect_in '저장소 공통' "$(role_prompt_content "$test_dir/role.md" researcher "$PROJECT_DIR")"
     printf '프로젝트 공통\n' > "$PROJECT_DIR/team/common.md"
     out="$(role_prompt_content "$test_dir/role.md" researcher "$PROJECT_DIR")"
     expect_in '프로젝트 공통' "$out"; expect_not_in '저장소 공통' "$out"
+    # 프로젝트가 common.md를 덮어써도 팀 통신 규칙은 남는다.
+    expect_in '팀 통신 규칙본' "$out"
     expect_in '커밋할 수 있다' "$(role_prompt_content "$test_dir/role.md" writer "$PROJECT_DIR")"
     # 0번 파인만 guard가 PATH에 없다.
     BIN_DIR=/b TEAM_PATH=/usr/bin

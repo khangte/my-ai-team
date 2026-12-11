@@ -413,16 +413,36 @@ baseline_hook_cmd() {
         "$(shell_quote "$1")" "$2" "$(shell_quote "$(tmux display-message -p -t "$3" '#{session_id}:#{pane_id}')")"
 }
 
+# 사용법: fence_strip <파일> — 코드 펜스(``` 또는 ~~~, 3자 이상)를 제외한 비어 있지 않은 줄을 출력한다. 닫는 펜스는 같은 문자로 열 때보다 길거나 같아야 한다.
+fence_strip() {
+    awk '{ line = $0 }
+    match(line, /^[ \t]*(```+|~~~+)/) {
+    m = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", m)
+    if (!f) { f = 1; c = substr(m, 1, 1); n = length(m); next }
+    rest = substr(line, RSTART + RLENGTH)
+    if (substr(m, 1, 1) == c && length(m) >= n && rest ~ /^[ \t]*$/) f = 0
+    next
+    }
+    !f && NF' "$1"
+}
+
 # ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude·Codex 공용) ──
 merge_team_md() {
     # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
+    # 원본은 team/common/<파일명>이다. 저장소 자체 문서는 다른 프로젝트로 복사하지 않는다.
     # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
-    local src="$SCRIPT_DIR/$1" dst="$PROJECT_DIR/$1"
+    local src="$SCRIPT_DIR/team/common/$1" dst="$PROJECT_DIR/$1"
     [ -f "$src" ] || return 0
     [ "$(realpath "$src")" != "$(realpath "$dst" 2>/dev/null || echo "$dst")" ] || return 0
 
     local begin="<!-- ai-setup:$2:start -->"
     local end="<!-- ai-setup:$2:end -->"
+    # 블록이 없고 원본의 모든 줄이 이미 대상에 있으면(코드 펜스 안 예시는 제외, 예: @AGENTS.md import) 중복 병합하지 않는다.
+    if [ -f "$dst" ] && ! grep -qF "$begin" "$dst" &&
+        ! grep -vxF -f <(fence_strip "$dst") <(grep -v '^[[:space:]]*$' "$src") | grep -q .; then
+        echo -e "${GREEN}  ✅ $3이 이미 $dst 에 있어 병합 생략${NC}"
+        return 0
+    fi
     if [ -f "$dst" ] && grep -qF "$begin" "$dst" && ! grep -qF "$end" "$dst"; then
         echo -e "${YELLOW}  ⚠️ $dst 에 끝 마커($end)가 없어 병합을 건너뜀${NC}"
         return 0
@@ -486,6 +506,8 @@ role_prompt_content() {
 **실제 프로젝트 루트는 \`$PROJECT_DIR\` 이다.** 파일을 읽고 쓰거나 git을 다룰 때는
 그 경로를 기준으로 하고, 셸 작업이 필요하면 먼저 \`cd $(shell_quote "$PROJECT_DIR")\` 한다."
     fi
+    # 팀 통신 규칙은 프로젝트 common.md 덮어쓰기와 무관하게 항상 저장소 파일을 붙인다.
+    [ ! -f "$TEAM_DIR/comms.md" ] || content+=$'\n\n'"$(cat "$TEAM_DIR/comms.md")"
     # 공통 인계 표에서 현재 팀에 해당하는 행만 골라 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
     local handoffs="$PROJECT_DIR/team/handoffs.md"
     [ -f "$handoffs" ] || handoffs="$TEAM_DIR/handoffs.md"
@@ -1095,6 +1117,8 @@ step "Claude — 런타임 준비 (공통 지침 병합·역할별 스킬 제한
 # 전역 규칙은 홈 아래 프로젝트에서 자동 상속하므로 별도로 주입하지 않는다.
 
 merge_team_md CLAUDE.md team "팀 공통 지침"
+# CLAUDE.md가 @AGENTS.md를 import하므로 Claude 전용 팀에도 공급자와 무관하게 병합한다.
+merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)"
 
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "claude" ] || continue
@@ -1330,7 +1354,6 @@ done
 
 # ── Codex — 런타임 준비 ──────────────────────────────────
 step "Codex — 런타임 준비 (공통 지침 병합·역할별 스킬 제한)..."
-merge_team_md AGENTS.md codex "Codex 팀 공통 지침"
 
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
