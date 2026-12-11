@@ -37,7 +37,7 @@
 - `spec`·`plan-eng-review`는 사용자에게 직접 묻는 대화형 스킬이라, 사용자와 대화하는 유일한 파인인 lead에 둔다
   (모호한 요청 → lead `spec` → architect `writing-plans` → lead `plan-eng-review` → backend)
 - 실측(commerce-data-platform, 11일) 결과 역할 지침의 `## 스킬`에 사용 조건이 없는 스킬은 한 번도 호출되지 않았다.
-  그래서 배정한 스킬은 `team/{역할}.md`에 언제 쓰는지 함께 적고, 호출 0회였던 `document-generate`·`qa`·`learn`은 뺐다
+  그래서 배정한 스킬은 `team/roles/{역할}.md`에 언제 쓰는지 함께 적고, 호출 0회였던 `document-generate`·`qa`·`learn`은 뺐다
 
 gstack `investigate`는 superpowers `systematic-debugging`과 교리·4단계 구성이
 문구까지 거의 같은 순수 중복이라 어느 역할에도 주지 않는다. 크기는 6.6배
@@ -82,11 +82,11 @@ gstack 보일러플레이트라 실제 디자인 지침은 32%뿐이다. 웹 리
 | `using-superpowers`                                         | "1%라도 해당되면 무조건 스킬 호출" — 전 파인 고정비만 늘어남        |
 | `executing-plans` `writing-skills`                          | 각각 별도 세션 실행 전제 / 팀 업무 아님                             |
 | `brainstorming`                                             | 사용자와 대화하는 스킬이라 `say`로만 소통하는 파인과 맞지 않음. 모호한 요청 정리는 lead의 gstack `spec`이 맡는다. 예외: interview-prep의 interviewer는 질문 방향 설정에 쓰고, 사용자 질문은 `say lead`로 보낸다 |
-| `test-driven-development`                                   | `writing-plans` 계획서에 테스트 우선 단계가 이미 들어 있음. 규칙은 `team/backend.md`의 "테스트 원칙"에 문장으로 남김 |
-| `verification-before-completion`                            | 핵심 규칙이 `team/reviewer.md`의 "승인 전 검증"과 같아 스킬 없이 지켜짐(실측 호출 0회, 직접 실행 검증 138회) |
+| `test-driven-development`                                   | `writing-plans` 계획서에 테스트 우선 단계가 이미 들어 있음. 규칙은 `team/roles/backend.md`의 "테스트 원칙"에 문장으로 남김 |
+| `verification-before-completion`                            | 핵심 규칙이 `team/roles/reviewer.md`의 "승인 전 검증"과 같아 스킬 없이 지켜짐(실측 호출 0회, 직접 실행 검증 138회) |
 
 이 스킬들은 단독 실행을 전제로 쓰여 있어(사용자에게 직접 승인 요청, 서브에이전트 dispatch 등)
-그대로 두면 팀 구조와 어긋난다. 그래서 각 `team/{역할}.md`의 "## 스킬" 절에서 팀 규칙으로
+그대로 두면 팀 구조와 어긋난다. 그래서 각 `team/roles/{역할}.md`의 "## 스킬" 절에서 팀 규칙으로
 바꿔 읽도록 명시했다 — 예로 `writing-plans`의 서브에이전트·worktree 실행 선택지 대신 lead에게 계획을 보고한다.
 
 역할 경계: **테스트 우선 사이클(red→구현→green)까지 backend**,
@@ -142,7 +142,7 @@ Codex 공식 카탈로그를 기준으로 Claude 기능의 대체재를 다음�
 
 `CODEX_SUPERPOWERS_SKILL_SETS`에 선언하면 `setup-team.sh`가 superpowers에서 그 스킬만 찾아
 `.team/{역할}/.agents/skills`에 링크한다. 전체 플러그인에 포함된 나머지 스킬은 그 역할에 보이지 않는다.
-역할 지침(`team/{역할}.md`)의 팀 규칙이 스킬의 단독 세션 지침보다 우선한다.
+역할 지침(`team/roles/{역할}.md`)의 팀 규칙이 스킬의 단독 세션 지침보다 우선한다.
 
 각 Codex 파인은 `.team/{역할}/.codex-home`을 `CODEX_HOME`으로 사용한다. 인증, Codex 시스템
 스킬, 공식 marketplace 카탈로그만 공유하고 plugin 활성화 config·설치 cache는 역할마다

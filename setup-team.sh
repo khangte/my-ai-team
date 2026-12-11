@@ -8,7 +8,7 @@ set -e
 # 연관 배열·mapfile·${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "bash 4+ 필요 (현재 $BASH_VERSION). macOS는 install/mac.sh 안내대로 Homebrew bash로 실행하세요." >&2; exit 1; }
 
-# team/{role}.md 지침 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
+# team/roles/{role}.md 지침 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEAM_DIR="$SCRIPT_DIR/team"
 BIN_DIR="$SCRIPT_DIR/bin"   # say·log-hook — 오버라이드 대상이 아닌 고정 스크립트
@@ -432,10 +432,49 @@ fence_strip() {
 # ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude·Codex 공용) ──
 merge_team_md() {
     # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
-    # 원본은 team/project-root/<파일명>이다. 저장소 자체 문서는 다른 프로젝트로 복사하지 않는다.
+    # AGENTS.md는 내용을 병합하지 않고 커스터마이즈 지침 파일 경로를 가리키는 한 줄만 관리 블록에 쓴다.
+    # 프로젝트에 team/common/AGENTS.md가 있으면 그 파일을, 없으면 ai-setup 원본을 가리킨다.
+    # 그 밖의 파일(CLAUDE.md)은 team/common/<파일명> 전체를 병합한다.
+    if [ "$1" != AGENTS.md ]; then _merge_team_md_src "$@" "$SCRIPT_DIR/team/common/$1"; return; fi
+    # 이 저장소 자체의 AGENTS.md는 사람이 관리하는 한 줄 파일이므로 건드리지 않는다.
+    [ "$(realpath "$PROJECT_DIR")" != "$(realpath "$SCRIPT_DIR")" ] || return 0
+    # 프로젝트 AGENTS.md가 지침 원본(프로젝트 사본·ai-setup 원본)으로의 링크면 원본에 자기 참조를 쓰지 않는다.
+    local dst_real cand
+    # 예전 위치(team/project-root)의 ai-setup 원본을 가리키던 링크는 새 원본으로 다시 건다(옛 위치 폴백은 두지 않는다).
+    # 링크 텍스트가 상대 경로여도 링크 디렉터리 기준으로 풀어, 없어진 옛 디렉터리는 상위(team)만 realpath로 풀고 이름을 붙여 비교한다.
+    local old_tgt old_dir
+    if [ -L "$PROJECT_DIR/AGENTS.md" ]; then
+        old_tgt="$(readlink "$PROJECT_DIR/AGENTS.md")"
+        case "$old_tgt" in /*) ;; *) old_tgt="$PROJECT_DIR/$old_tgt" ;; esac
+        old_dir="$(realpath "$(dirname "$(dirname "$old_tgt")")" 2>/dev/null || true)"
+        [ -z "$old_dir" ] || old_tgt="$old_dir/$(basename "$(dirname "$old_tgt")")/$(basename "$old_tgt")"
+    fi
+    if [ -L "$PROJECT_DIR/AGENTS.md" ] && [ "$old_tgt" = "$(realpath "$SCRIPT_DIR/team")/project-root/AGENTS.md" ] &&
+        [ ! -e "$SCRIPT_DIR/team/project-root/AGENTS.md" ]; then
+        ln -sfn "$SCRIPT_DIR/team/common/AGENTS.md" "$PROJECT_DIR/AGENTS.md" || return 1
+        echo -e "${YELLOW}  ⚠️ AGENTS.md 링크를 team/common/AGENTS.md로 다시 걸었습니다${NC}"
+    fi
+    dst_real="$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || true)"
+    # 링크가 ai-setup 저장소 안의 어떤 파일을 가리키든(루트 AGENTS.md 포함) 공유 원본은 건드리지 않는다.
+    case "$dst_real" in "$(realpath "$SCRIPT_DIR")"/*) return 0 ;; esac
+    # 하드 링크 별칭까지 잡도록 경로가 아니라 같은 파일(-ef)인지 본다.
+    for cand in "$PROJECT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/AGENTS.md"; do
+        [ ! "$PROJECT_DIR/AGENTS.md" -ef "$cand" ] || return 0
+        [ -z "$dst_real" ] || [ "$dst_real" != "$(realpath "$cand" 2>/dev/null || echo "$cand")" ] || return 0
+    done
+    local ref="$SCRIPT_DIR/team/common/AGENTS.md" tmp rc
+    [ ! -f "$PROJECT_DIR/team/common/AGENTS.md" ] || ref="team/common/AGENTS.md"
+    tmp="$(mktemp)"; printf '팀 지침: `%s`\n' "$ref" > "$tmp"
+    _merge_team_md_src "$@" "$tmp" && rc=0 || rc=$?
+    rm -f "$tmp"; return "$rc"
+}
+
+_merge_team_md_src() {
+    # 사용법: _merge_team_md_src <파일명> <마커 이름> <표시 이름> <병합할 원본 파일>
+    # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
     # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
     # 대상이 심볼릭 링크면 링크를 따라 실제 파일에 쓴다(링크는 유지).
-    local src="$SCRIPT_DIR/team/project-root/$1" link="$PROJECT_DIR/$1" dst
+    local src="$4" link="$PROJECT_DIR/$1" dst
     dst="$(realpath "$link" 2>/dev/null || echo "$link")"
     [ -f "$src" ] || return 0
     [ "$(realpath "$src")" != "$dst" ] || return 0
@@ -461,16 +500,21 @@ merge_team_md() {
     else
         cp "$src" "$body"
     fi
+    local wrc=0
     if [ -f "$dst" ] && grep -qF "$begin" "$dst"; then
-        awk -v b="$begin" -v e="$end" -v f="$body" '
+        { awk -v b="$begin" -v e="$end" -v f="$body" '
             index($0, b) { print; while ((getline line < f) > 0) print line; skip = 1; next }
             index($0, e) { skip = 0 }
             !skip
-        ' "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"
+        ' "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"; } || { wrc=1; rm -f "$dst.tmp"; }
     else
-        { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$body"; printf '%s\n' "$end"; } >> "$dst"
+        { { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$body"; printf '%s\n' "$end"; } >> "$dst"; } 2>/dev/null || wrc=1
     fi
     rm -f "$body"
+    if [ "$wrc" != 0 ]; then
+        echo -e "${RED}  ⚠️ $3 병합 실패: $dst 에 쓰지 못했습니다${NC}" >&2
+        return 1
+    fi
     echo -e "${GREEN}  ✅ $3을 $dst 에 병합${NC}"
 }
 
@@ -509,10 +553,10 @@ role_prompt_content() {
     # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
     [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
     content="$(cat "$file")"
-    # 모든 역할에 공통 지침을 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
-    local common="$PROJECT_DIR/team/common.md"
-    [ -f "$common" ] || common="$TEAM_DIR/common.md"
-    [ ! -f "$common" ] || content+=$'\n\n'"$(cat "$common")"
+    # 모든 역할에 팀 핵심 지침(공통 규칙·통신)을 붙인다. 저장소 원본만 읽으므로 프로젝트가 덮어쓸 수 없다.
+    local core="$SCRIPT_DIR/lib/team-core.md"
+    if [ -f "$core" ]; then content+=$'\n\n'"$(cat "$core")"
+    else echo -e "${RED}⚠️  lib/team-core.md 없음 → 팀 공통 지침 없이 실행됩니다${NC}" >&2; fi
     # 역할 디렉터리를 작업 대상으로 오인하지 않도록 프로젝트 루트를 알린다.
     if [ "$work_dir" != "$PROJECT_DIR" ]; then
         content+=$'\n\n'"## 작업 경로
@@ -521,8 +565,6 @@ role_prompt_content() {
 **실제 프로젝트 루트는 \`$PROJECT_DIR\` 이다.** 파일을 읽고 쓰거나 git을 다룰 때는
 그 경로를 기준으로 하고, 셸 작업이 필요하면 먼저 \`cd $(shell_quote "$PROJECT_DIR")\` 한다."
     fi
-    # 팀 통신 규칙은 프로젝트 common.md 덮어쓰기와 무관하게 항상 저장소 파일을 붙인다.
-    [ ! -f "$TEAM_DIR/comms.md" ] || content+=$'\n\n'"$(cat "$TEAM_DIR/comms.md")"
     # 공통 인계 표에서 현재 팀에 해당하는 행만 골라 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
     local handoffs="$PROJECT_DIR/team/handoffs.md"
     [ -f "$handoffs" ] || handoffs="$TEAM_DIR/handoffs.md"
@@ -571,8 +613,7 @@ start_claude_in_pane() {
     fi
 
     mkdir -p "$RUNTIME_DIR"   # 지침·설정 파일 위치
-    local role_file="$PROJECT_DIR/team/${role}.md"
-    [ -f "$role_file" ] || role_file="$TEAM_DIR/${role}.md"
+    local role_file; role_file="$(resolve_role_file "$role")"
     local system_prompt_arg=""
     if [ -f "$role_file" ]; then
         # tmux 명령 길이 제한을 피하고 재시작 후에도 읽도록 지침을 파일로 전달한다.
@@ -580,7 +621,7 @@ start_claude_in_pane() {
         role_prompt_content "$role_file" "$role" "$work_dir" > "$prompt_file"
         system_prompt_arg="--append-system-prompt-file $(shell_quote "$prompt_file")"
     else
-        echo -e "${RED}⚠️  team/${role}.md 없음 → 이 파인은 역할 지침 없이 실행됩니다 (members.conf 오타 확인)${NC}" >&2
+        echo -e "${RED}⚠️  team/roles/${role}.md 없음 → 이 파인은 역할 지침 없이 실행됩니다 (members.conf 오타 확인)${NC}" >&2
     fi
 
     # 훅에는 호출 시점의 파인 번호를 고정한다. 훅에서 조회하면 활성 파인이 잡힌다.
@@ -680,24 +721,47 @@ PY
 }
 
 # ── Codex 역할 지침 및 실행 ──────────────────────────────────
+# 역할 지침 파일 경로를 출력한다: 프로젝트 team/roles → 프로젝트 team(예전 위치) → 저장소 team/roles.
+resolve_role_file() {
+    local role="$1" f
+    for f in "$PROJECT_DIR/team/roles/${role}.md" "$PROJECT_DIR/team/${role}.md" "$TEAM_DIR/roles/${role}.md"; do
+        [ -f "$f" ] && { printf '%s\n' "$f"; return; }
+    done
+    printf '%s\n' "$TEAM_DIR/roles/${role}.md"
+}
+
 write_codex_role_agents() {
     # 역할 지침과 lifecycle 훅을 생성하고 소유권을 기록한다.
     local role="$1" work_dir="$2" pane_id="$3" state_key="$4"
-    local role_file="$PROJECT_DIR/team/${role}.md"
-    [ -f "$role_file" ] || role_file="$TEAM_DIR/${role}.md"
+    local role_file; role_file="$(resolve_role_file "$role")"
 
     if [ ! -f "$role_file" ]; then
-        echo -e "${RED}⚠️  team/${role}.md 없음 → Codex 역할 지침을 만들지 않습니다 (members.conf 오타 확인)${NC}" >&2
+        echo -e "${RED}⚠️  team/roles/${role}.md 없음 → Codex 역할 지침을 만들지 않습니다 (members.conf 오타 확인)${NC}" >&2
         return 1
     fi
 
     mkdir -p "$work_dir"
     local agents_content
-    agents_content="$(printf '%s\n\n%s' '# Generated by ai-setup. Edit team/{role}.md instead.' "$(role_prompt_content "$role_file" "$role" "$work_dir")")"$'\n'
+    local role_body; role_body="$(role_prompt_content "$role_file" "$role" "$work_dir")"
+    agents_content="$(printf '%s\n\n%s' '# Generated by ai-setup. Edit team/roles/{role}.md instead.' "$role_body")"$'\n'
+    # 예전 헤더(team/{role}.md)로 만든 같은 내용의 파일도 도구 생성물로 인식해 새 헤더로 갱신한다.
+    local legacy_content
+    legacy_content="$(printf '%s\n\n%s' '# Generated by ai-setup. Edit team/{role}.md instead.' "$role_body")"$'\n'
+    if [ -f "$work_dir/AGENTS.md" ] && [ ! -L "$work_dir/AGENTS.md" ] && cmp -s "$work_dir/AGENTS.md" <(printf '%s' "$legacy_content"); then
+        # 같은 디렉터리의 임시 파일을 mv로 바꿔 이 경로만 교체한다(하드 링크된 다른 파일은 건드리지 않음). 기록은 아래 adopt가 한 번 남긴다.
+        # mktemp는 기존 파일을 건드리지 않는다. 쓰기·교체가 실패하면 임시 파일을 지우고 기존 AGENTS.md를 그대로 둔다.
+        local agents_tmp agents_mode
+        # 기존 파일의 권한을 그대로 물려준다(GNU stat, 없으면 BSD stat).
+        agents_mode="$(stat -c %a "$work_dir/AGENTS.md" 2>/dev/null || stat -f %Lp "$work_dir/AGENTS.md" 2>/dev/null || echo 644)"
+        if agents_tmp="$(mktemp "$work_dir/.AGENTS.md.XXXXXX")"; then
+            if printf '%s' "$agents_content" > "$agents_tmp" && chmod "$agents_mode" "$agents_tmp" && mv -f "$agents_tmp" "$work_dir/AGENTS.md"; then :
+            else rm -f "$agents_tmp"; fi
+        fi
+    fi
     # 정리 후 남은 파일·링크는 사용자 소유로 취급하고 덮어쓰지 않는다.
     if [ -e "$work_dir/AGENTS.md" ] || [ -L "$work_dir/AGENTS.md" ]; then
         team_owned_adopt_identical "$work_dir" AGENTS.md "$agents_content" ||
-            echo -e "${YELLOW}  ⚠️  $role: 기존 AGENTS.md가 있어 갱신을 건너뜁니다 (기존 파일 보존, team/${role}.md 변경은 반영되지 않음)${NC}" >&2
+            echo -e "${YELLOW}  ⚠️  $role: 기존 AGENTS.md가 있어 갱신을 건너뜁니다 (기존 파일 보존, team/roles/${role}.md 변경은 반영되지 않음)${NC}" >&2
     else
         printf '%s' "$agents_content" > "$work_dir/AGENTS.md"
         team_owned_record "$work_dir" F "AGENTS.md" "$(sha256sum < "$work_dir/AGENTS.md" | cut -d' ' -f1)"
@@ -1131,12 +1195,14 @@ step "Claude — 런타임 준비 (공통 지침 병합·역할별 스킬 제한
 # 배분은 CLAUDE_{플러그인}_SKILL_SETS를 따른다. 스킬이 없어도 역할 cwd는 만든다.
 # 전역 규칙은 홈 아래 프로젝트에서 자동 상속하므로 별도로 주입하지 않는다.
 
+# 커스터마이즈 지침은 team/common/AGENTS.md에 둔다. 예전 team/common.md는 더 이상 읽지 않는다.
+[ ! -f "$PROJECT_DIR/team/common.md" ] || echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/team/common.md 는 무시됩니다 — 프로젝트 지침은 team/common/AGENTS.md에 두세요${NC}"
 # CLAUDE.md와 AGENTS.md가 같은 실제 파일이면 CLAUDE.md의 @AGENTS.md가 자기 자신을 import하게 되므로 건너뛴다.
 if [ "$(realpath "$PROJECT_DIR/CLAUDE.md" 2>/dev/null || echo c)" != "$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || echo a)" ]; then
-    merge_team_md CLAUDE.md team "팀 공통 지침"
+    merge_team_md CLAUDE.md team "팀 공통 지침" || true
 fi
-# CLAUDE.md가 @AGENTS.md를 import하므로 Claude 전용 팀에도 공급자와 무관하게 병합한다.
-merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)"
+# AGENTS.md 참조 줄은 Claude 전용 팀에도 공급자와 무관하게 기록한다(CLAUDE.md가 import).
+merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)" || true
 
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "claude" ] || continue

@@ -45,9 +45,9 @@ test "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" = "frontend ui
 test "$CODEX_PLAYWRIGHT_ROLES" = "frontend uiux"
 for role in "${MEMBER_NAMES[@]}"; do
     test "$role" != "researcher"
-    test -s "$repo_dir/team/$role.md"
+    test -s "$repo_dir/team/roles/$role.md"
 done
-test -s "$repo_dir/team/uiux.md"
+test -s "$repo_dir/team/roles/uiux.md"
 
 # 런처가 파인별 CODEX_HOME과 세션 시작 정리 훅을 사용해야 한다.
 grep -qF 'export CODEX_HOME=$(shell_quote "$role_codex_home")' "$repo_dir/setup-team.sh"

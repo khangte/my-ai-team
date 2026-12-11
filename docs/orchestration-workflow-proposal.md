@@ -49,13 +49,13 @@
 
 ## 3. 역할별 지시와 보고 흐름
 
-[lead의 수신 표](../team/lead.md#보고-수신-체계), [reviewer의 경로 표](../team/reviewer.md#보고-경로), [architect의 판정 절차](../team/architect.md#판단완료-보고)와 작성자 지침에 같은 업무를 설명하는 부분이 있다. 현재 Stop 훅은 해당 턴에 `say`로 무엇인가 전송하면 보고한 것으로 취급한다. 진행 질문이나 옆 역할에 보낸 알림도 완료 인계와 같은 마커를 남기므로, lead가 누락을 판별할 때 추가 확인이 필요할 수 있다. [보고 마커 동작](guides/pane-messaging.md#보고-마커와-종료-신호)
+[lead의 수신 표](../team/roles/lead.md#보고-수신-체계), [reviewer의 경로 표](../team/roles/reviewer.md#보고-경로), [architect의 판정 절차](../team/roles/architect.md#판단완료-보고)와 작성자 지침에 같은 업무를 설명하는 부분이 있다. 현재 Stop 훅은 해당 턴에 `say`로 무엇인가 전송하면 보고한 것으로 취급한다. 진행 질문이나 옆 역할에 보낸 알림도 완료 인계와 같은 마커를 남기므로, lead가 누락을 판별할 때 추가 확인이 필요할 수 있다. [보고 마커 동작](guides/pane-messaging.md#보고-마커와-종료-신호)
 
 ### P0. 인계의 원본과 보고 형식을 통일한다
 
 - **공통 역할 인계 표**를 `team/` 아래 한 문서에 두고, 기존 `role_prompt_content`로 각 역할에 필요한 행과 현재 팀에서 사용 가능한 수신자만 제공한다. 역할별 문서는 직무·전문 판단·필수 스킬을 다룬다. 없는 역할이 필요한 판정은 lead에게 재배정을 요청한다. 지시 원본이 커지면 긴 작업 내용은 기존 계획·증거 파일로 연결한다. [역할 지침 생성](../setup-team.sh#L408-L430)
 - **지시와 결과의 필수 필드**를 `작업 ID`, `요청 또는 판정`, `다음 수신자`, `계획·검증 경로`로 맞춘다. 진행 질문, 차단, 인계 완료, 리뷰 판정을 구별한다. `Stop`은 턴이 끝났다는 사건을 기록한다. 미보고 알림 억제는 그 작업에서 기대한 수신자에게 유효한 인계가 등록됐는지로 판정하고, 큐에서 실패하면 다시 조치가 필요한 상태를 드러낸다. 질문이나 참고 알림만 보낸 턴은 완료로 계산하지 않는다.
-- **승인과 전달을 구별한다.** reviewer의 명시적 `Result: approved`, 검증 결과와 승인 대상 변경을 근거로 삼는다. `Stop`, `TeammateIdle`, 작업 완료 훅은 신호 전달에 활용할 수 있으며 형상 변경 뒤의 재승인과 UI/UX 검수는 기존 역할 규칙에 따른다. Claude `TaskCompleted`와 Codex `Stop`을 혼합 팀의 자동 승인으로 연결하는 안은 범위에서 보류한다. [커밋 게이트](../team/lead.md#커밋-게이트), [Claude 훅](https://code.claude.com/docs/en/hooks#taskcompleted), [Codex 훅](https://learn.chatgpt.com/docs/hooks)
+- **승인과 전달을 구별한다.** reviewer의 명시적 `Result: approved`, 검증 결과와 승인 대상 변경을 근거로 삼는다. `Stop`, `TeammateIdle`, 작업 완료 훅은 신호 전달에 활용할 수 있으며 형상 변경 뒤의 재승인과 UI/UX 검수는 기존 역할 규칙에 따른다. Claude `TaskCompleted`와 Codex `Stop`을 혼합 팀의 자동 승인으로 연결하는 안은 범위에서 보류한다. [커밋 게이트](../team/roles/lead.md#커밋-게이트), [Claude 훅](https://code.claude.com/docs/en/hooks#taskcompleted), [Codex 훅](https://learn.chatgpt.com/docs/hooks)
 
 | 상황 | 일상에서의 다음 행동 |
 | --- | --- |

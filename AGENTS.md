@@ -1,1 +1,1 @@
-team/project-root/AGENTS.md
+팀 지침: `team/common/AGENTS.md`

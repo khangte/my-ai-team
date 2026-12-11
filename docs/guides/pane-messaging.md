@@ -339,7 +339,7 @@ _FYI 사본(7건)_ — 본문에 "developer에 전달했다", "architect 경유�
 "지시했다"가 박혀 있다. 보고자가 **이미 다음 사람에게 넘겼고** lead에는
 사본을 보낸 것이다. lead가 할 일이 구조적으로 없다.
 
-출처는 지침이었다. `team/reviewer.md`에 "**동시에 lead에게도 리뷰가
+출처는 지침이었다. `team/roles/reviewer.md`에 "**동시에 lead에게도 리뷰가
 끝났음을 알린다**"가 있었다. 모델이 과하게 보고한 게 아니라 시킨 대로
 한 것이다.
 
@@ -380,6 +380,6 @@ architect 발신 3건 중 lead로 간 것은 1건뿐이었다 — 구현 지시�
 
 - 구현: [bin/say](../../bin/say), [setup-team.sh](../../setup-team.sh)의 `stop_hook_cmd_for_role`, `start_claude_in_pane`, `write_codex_role_agents`
 - 공통 지침: [CLAUDE.md](../../CLAUDE.md)·[AGENTS.md](../../AGENTS.md)의 ‘팀 통신·보고’
-- 역할별 처리: [lead](../../team/lead.md)의 ‘보고 수신 체계’, [architect](../../team/architect.md)의 ‘판단·완료 보고’, [reviewer](../../team/reviewer.md)의 ‘보고 경로’
+- 역할별 처리: [lead](../../team/roles/lead.md)의 ‘보고 수신 체계’, [architect](../../team/roles/architect.md)의 ‘판단·완료 보고’, [reviewer](../../team/roles/reviewer.md)의 ‘보고 경로’
 - 관련 문서: [토큰 비용 가이드](token-cost.md), [README의 패널 간 메시지](../../README.md#패널-간-메시지)
 - 과거 커밋: `6a311a6`, `3dbfd40`, `47a3b2d`, `fafc2d6`, `c37ac6f`, `3b90a37`, `6c71244`, `703aa7d`, `ae6efc5`

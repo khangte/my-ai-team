@@ -29,18 +29,18 @@
 ### 역할 인계
 
 - **small-change**: architect가 없다. 역할 지침에는 architect로 가는 경로가 남아 있어, 이 구성에서 `say architect`는 알 수 없는 역할로 실패한다.
-  - backend의 phase 완료 보고와 설계 이탈 판단, reviewer의 설계 판단 지적·설계 이탈 보고가 그 경로다. [backend 완료 보고](../../team/backend.md#작업-완료-후), [reviewer 보고 경로](../../team/reviewer.md)
+  - backend의 phase 완료 보고와 설계 이탈 판단, reviewer의 설계 판단 지적·설계 이탈 보고가 그 경로다. [backend 완료 보고](../../team/roles/backend.md#작업-완료-후), [reviewer 보고 경로](../../team/roles/reviewer.md)
   - 그래서 phase 계획 작업에는 쓰지 않는다.
   - lead는 배정 지시에 backend·reviewer 모두를 위한 중단 경로를 적는다: "설계 판단이 필요해지면 작업을 멈추고 `say lead`로 보고한다(architect 없음)." lead는 그 보고를 받으면 planned-change 구성으로 다시 배정한다.
-  - 코드 품질 지적은 reviewer → backend 직행 그대로이고, 커밋 게이트는 lead가 맡는다. [커밋 게이트](../../team/lead.md#커밋-게이트)
+  - 코드 품질 지적은 reviewer → backend 직행 그대로이고, 커밋 게이트는 lead가 맡는다. [커밋 게이트](../../team/roles/lead.md#커밋-게이트)
 - **read-only**: reviewer가 없으므로 결과물은 조사 보고서뿐이다. backend는 조사 결과를 lead에 보고하고, 코드를 바꾸지 않는다. 조사 중 수정이나 설계 판단이 필요해지면 구성을 바꿔 다시 배정한다.
 - **0번 파인 = 조정 역할**: `members.conf` 첫 행의 역할이 lead 업무를 맡는다. `say lead`, 차단 보고, 자동 종료 신호가 0번 파인으로 간다. 첫 행이 `lead`가 아니면 그 역할 지침에 조정 역할 안내와 팀원 표가 자동으로 붙는다. `lead` 행은 첫 행에만 둘 수 있다.
   - 사용자와 대화하고 커밋하는 것은 0번 파인뿐이다. 다른 파인은 PATH 앞의 `bin/guard/git`이 `commit`·`merge`·`rebase`·`cherry-pick`·`revert`·`am`·`pull`·`commit-tree`를 막는다.
-- **공통 지침**: `team/common.md`는 모든 역할 지침 뒤에 붙는다. 대상 프로젝트에 `team/common.md`가 있으면 그 파일이 우선한다. 수정은 파인 재기동 후 반영된다.
-- **interview-prep**: 첫 행의 writer가 lead 역할을 겸한다. 지침은 `team/writer.md`를 그대로 쓴다.
-  - interviewer, researcher, verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../team/researcher.md), [verifier](../../team/verifier.md)
+- **공통 지침**: `lib/team-core.md`(공통 규칙·통신)는 모든 역할 지침 뒤에 항상 붙고 프로젝트가 덮어쓸 수 없다. 커스터마이즈 지침은 `team/common/AGENTS.md`에 두며, 대상 프로젝트 `AGENTS.md`에는 그 경로를 가리키는 한 줄만 기록된다(프로젝트의 `team/common/AGENTS.md`가 있으면 그 사본을 가리킴). 프로젝트의 `team/common.md`는 읽지 않고 무시 경고를 낸다. 수정은 파인 재기동 후 반영된다.
+- **interview-prep**: 첫 행의 writer가 lead 역할을 겸한다. 지침은 `team/roles/writer.md`를 그대로 쓴다.
+  - interviewer, researcher, verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../team/roles/researcher.md), [verifier](../../team/roles/verifier.md)
   - 스킬 배분은 역할 이름을 따르므로 writer는 `config.*.sh`의 `writer` 키를 받는다.
-- **planned-change**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/lead.md#업무-처리-흐름)
+- **planned-change**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/roles/lead.md#업무-처리-흐름)
 
 ### 세션 이름
 

@@ -162,8 +162,8 @@
 
   <!-- common instructions and commit guard -->
   <text x="900" y="523" font-size="12" font-weight="600" fill="#262420">공통 지침 · 커밋 권한</text>
-  <text x="900" y="545" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">team/common.md</text>
-  <text x="900" y="561" font-size="12" fill="#6b665c">모든 역할 지침 뒤에 자동으로 붙음</text>
+  <text x="900" y="545" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">lib/team-core.md</text>
+  <text x="900" y="561" font-size="12" fill="#6b665c">team/ 밖 불변 지침, 항상 붙음</text>
   <text x="900" y="589" font-size="12" fill="#262420">0번 파인만 사용자 대화 · 커밋</text>
   <text x="900" y="611" font-family="ui-monospace, Consolas, monospace" font-size="12" fill="#262420">bin/guard/git</text>
   <text x="900" y="627" font-size="12" fill="#6b665c">나머지 파인의 commit · merge · rebase 등</text>

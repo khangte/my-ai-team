@@ -269,7 +269,7 @@ developer가 구현, reviewer가 확인한 항목들이다. 근거 문서는
   추가. 실측상 세션 내 중복 Read가 developer 파인 191회 등, 파인별로 최대
   6.4%까지 차지했다.
 - **lead 직접 코드 열람 차단.** lead 파인에 `permissions.deny`로
-  `Bash(tmux send-keys:*)`를 적용하고, `team/lead.md`에 직접 `git diff`·`grep`
+  `Bash(tmux send-keys:*)`를 적용하고, `team/roles/lead.md`에 직접 `git diff`·`grep`
   금지, `/clear` 주기적 지시 금지 문구를 추가. lead가 세션당 27.5k 토큰을 새로
   청구하는 원인이 이 두 습관이었다(당시 역할 지침의 금지 항목).
 - **보류.** caveman·ponytail 플러그인을 파인별로 켜고 끄는 건(T7)은 사용자
