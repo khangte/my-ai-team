@@ -816,6 +816,11 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
     SESSION=demo BIN_DIR=/b BUSY_STATE_DIR=/s REPORT_STATE_DIR=/r
     stop_hook_cmd_for_role writer 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
     stop_hook_cmd_for_role researcher 0.1 k; expect_in 'demo:lead' "$STOP_HOOK_CMD"
+    expect_in 'stop-children' "$STOP_HOOK_CMD"; expect_not_in 'pgrep' "$STOP_HOOK_CMD"
+    # 잘못된 STOP_CHILD_MAX_AGE는 기본값으로 바뀌어 훅 구문이 깨지지 않는다.
+    STOP_CHILD_MAX_AGE='1; rm -rf x )' stop_hook_cmd_for_role researcher 0.1 k
+    bash -n <<< "$STOP_HOOK_CMD" || fail '잘못된 STOP_CHILD_MAX_AGE가 훅 구문을 깨뜨림'
+    expect_not_in 'rm -rf x' "$STOP_HOOK_CMD"
     # lead 행이 없어도 기존 기본값(lead)은 그대로다.
     unset COORD_ROLE
     expect_not_in '## 조정 역할' "$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"

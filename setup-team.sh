@@ -307,9 +307,12 @@ stop_hook_cmd_for_role() {
         STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
     else
         # 보고 마커는 턴마다 소비한다.
-        # 에이전트(훅의 $PPID)에 백그라운드 셸 자식이 남아 있으면 작업 중이므로 신호를 생략한다. 완료 후 다음 턴 종료 때 다시 판정된다.
+        # 에이전트(훅의 $PPID)에 최근(기본 600초 미만) 시작한 셸 자식이 있으면 작업 중이므로 신호를 생략한다. 완료 후 다음 턴 종료 때 다시 판정된다.
+        # 600초를 넘긴 자식은 멈춘 프로세스로 보고 무시한다(신호가 영구히 막히지 않게). 판정 내용은 bin/stop-children이 로그에 남긴다.
         local marker="$REPORT_STATE_DIR/${state_key}"
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif pgrep -P \$PPID -x 'bash|sh|zsh' | grep -vqx \$\$; then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
+        # 잘못된 값이 훅 전체의 구문 오류가 되지 않도록 숫자만 받는다.
+        local max_age="${STOP_CHILD_MAX_AGE:-600}"; [[ "$max_age" =~ ^[0-9]+$ ]] || max_age=600
+        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
     fi
 }
 
