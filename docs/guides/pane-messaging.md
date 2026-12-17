@@ -82,7 +82,7 @@ lead의 Stop은 자기 자신에게 종료 신호를 보내지 않는다.
 
 watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대상 역할·프로젝트 변경) 대상이 lead가 아닐 때 lead에 알린다.
 알림 형식은 `[say] Task: {본문의 Task 값 또는 -}. Result: note. Delivery failed to {역할}. Failure: {실패 ID}. Check: team failures`다.
-알림은 `TMUX_PANE` 없이 보내 발신 파인의 보고 마커를 남기지 않는다. 계측 실행(`TEAM_BASELINE_DIR`)에서는 본문을 남기지 않는 원칙에 따라 알리지 않는다.
+알림은 `TMUX_PANE` 없이 보내 발신 파인의 보고 마커를 남기지 않는다.
 
 ## 한계와 확인 방법
 

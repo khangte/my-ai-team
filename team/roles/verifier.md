@@ -47,6 +47,5 @@ lead에게 보고한다. 지적은 Q 번호(문서는 `{파일} > {섹션}`)·�
 
 - 수정 필요: `[verifier] Task: {id}. Result: changes-requested. Items: {Qn, problem, evidence, fix}`
 - 통과: `[verifier] Task: {id}. Result: verified. QA: {qa or proposal path}. Checked: {count}. Unverified: {items or none}`
-- 사실 시트 보강이 필요하면 researcher에게 직접 요청한다: `[verifier] Task: {id}. Result: question. Need facts: {what}. Facts: {facts path}`
-- researcher의 추가 조사 결과를 받으면 근거 번호와 필요한 수정 사항을 lead에게 전달한다. 이 경로는 이 지침에만 둔다
+- 사실 시트 보강이 필요하면 writer(lead)에게 요청한다. writer가 researcher 서브에이전트를 호출한다: `[verifier] Task: {id}. Result: question. Need facts: {what}. Facts: {facts path}`
 - 교착은 인계 표의 「교착 (같은 지적 2회 반려 후 미해소)」 행 형식으로 보고한다

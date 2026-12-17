@@ -248,6 +248,10 @@ grep -q 'attempts=3 message=background queued failure' "$test_dir/queue/dropped.
 
 # 빈 메시지는 거부한다.
 if "$repo_dir/bin/say" demo:0.1 '' 2>/dev/null; then echo '빈 메시지가 통과함'; exit 1; fi
+# 첫 글자 !·/ 메시지는 입력창이 명령으로 해석하므로 거부한다.
+for m in '!ls' '/tmp/plan.md 읽어'; do
+    if "$repo_dir/bin/say" demo:0.1 "$m" 2>/dev/null; then echo "명령 접두 메시지가 통과함: $m"; exit 1; fi
+done
 
 # 여러 줄 메시지는 경로·URL을 보존하고 빈 줄만 제거해 한 줄로 합친다.
 FAKE_TMUX_STATE='$7:%30' "$repo_dir/bin/say" demo:0.1 $'see /tmp/a.md\n\nhttps://x.io/y'
@@ -415,11 +419,5 @@ rm -f "$lead_q"; : > "$FAKE_TMUX_LOG"
 printf '%s\t%s\t%s\t%s\n' ffffffffffffffff lead /p 'for lead only' > "$q"
 FAKE_ROLE_PANES='0 lead' FAKE_ROLE=backend FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%68' "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
 [ "$(notice_count)" = 0 ] || { echo '⑦ 대상 lead 실패에 알림이 감'; exit 1; }
-
-# ⑧ 계측 실행 → 알림 없음
-printf '%s\t%s\t%s\t%s\n' 1111111111111110 backend /p 'baseline sticky body' > "$q"
-FAKE_LEAD_IDLE=1 FAKE_ROLE_PANES='0 lead' FAKE_CAPTURE_SCREEN='› baseline sticky body' FAKE_ROLE=backend FAKE_PROJECT=/p TEAM_BASELINE_DIR="$test_dir/baseline" \
-    FAKE_TMUX_STATE='$7:%69' timeout 20s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
-[ "$(notice_count)" = 0 ] || { echo '⑧ 계측 실행에서 알림이 감'; exit 1; }
 
 echo 'say handoff tests passed'

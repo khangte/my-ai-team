@@ -16,7 +16,9 @@ Thumbs.db
 .idea/
 
 # Claude Code 로컬 설정 (settings.local.json은 개인 환경값이라 공유하지 않는다)
-.claude/
+# 서브에이전트 정의(.claude/agents/)만 저장소에 올린다.
+.claude/*
+!.claude/agents/
 .claudeignore
 
 # setup-team.sh가 만드는 역할별 스킬 격리 디렉터리 (런타임 생성물)

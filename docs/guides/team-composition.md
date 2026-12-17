@@ -12,7 +12,7 @@
 | [small-change](../../team/examples/small-change.conf) | `lead → backend → reviewer` | phase 계획이 아닌, 설계 변경이 없는 백엔드 수정. 작성자(backend)와 독립 리뷰어(reviewer)가 나뉜다. | phase 계획 작업(`docs/superpowers/plans/` 경로가 붙은 지시), 구조 변경·스펙 해석이 필요하면 planned-change. 화면 변경이 있으면 아래 화면 검수 행. |
 | [read-only](../../team/examples/read-only.conf) | `lead → backend` | 조사와 결과 수합. 설계·구현·승인 게이트가 없는 일. Claude만 필요하다. | 코드 수정, 코드 승인, 설계 판단이 하나라도 있으면 쓰지 않는다. 전문 조사·설계 판단은 architect가 있는 구성. |
 | [planned-change](../../team/examples/planned-change.conf) | `lead → architect → backend → reviewer` | 설계 판단과 독립 리뷰가 있는 백엔드 작업. 구성 비교의 4역할 기준이다. | — |
-| [interview-prep](../../team/examples/interview-prep.conf) | lead: `writer` / 흐름: `interviewer → researcher → writer → verifier` | 지난 프로젝트의 면접 예상 질문·답변 작성. interviewer가 포트폴리오에서 질문을 만들고 추가 학습 자료를 웹에서 찾는다. researcher가 질문에 쓰이는 프로젝트 주장 전부를 범주 단위로 원본에서 확인한다. verifier가 답변과 출처를 독립적으로 검토한다. | 대상 저장소의 코드를 바꾸는 일. 구성 비교 대상이 아니다. |
+| [interview-prep](../../team/examples/interview-prep.conf) | lead: `writer` / 흐름: `writer`(+`researcher` 서브에이전트) → `verifier` | 지난 프로젝트의 면접 예상 질문·답변 작성. writer가 포트폴리오에서 질문을 설계하고, researcher 서브에이전트가 추가 학습 자료와 질문에 쓰이는 프로젝트 주장을 범주 단위로 원본에서 확인한다. verifier가 답변과 출처를 독립적으로 검토한다. | 대상 저장소의 코드를 바꾸는 일. 구성 비교 대상이 아니다. |
 | 화면 검수 (예시 없음) | 저장소 [team/members.conf](../../team/members.conf)의 `uiux`·`frontend` 행을 살린 구성 | UI/UX·frontend 변경. 화면 작업은 uiux 검수와 reviewer 리뷰 흐름을 그대로 따른다. | 이번 예시들은 화면 역할이 없으므로 화면 변경에 쓰지 않는다. |
 
 | 역할 | 개발 예시의 모델 | 추론 강도 |
@@ -22,7 +22,7 @@
 | `backend` | `claude-opus-5-5` | `medium` |
 | `reviewer` | `gpt-6.2-sol` | `medium` |
 
-- interview-prep은 위 표를 따르지 않는다: `writer` `claude-opus-5-5`·`high`, `interviewer` `claude-opus-5-5`·`medium`, `researcher` `claude-sonnet-5-5`·`medium`, `verifier` `gpt-6.2-sol`·`medium`.
+- interview-prep은 위 표를 따르지 않는다: `writer` `claude-opus-5-5`·`high`, `verifier` `gpt-6.2-sol`·`medium`. researcher는 `.claude/agents/`의 서브에이전트(`sonnet`)다.
 - 모델은 실측과 기준 커밋 설정에서 가져왔다. 계정의 모델 접근 권한과 현재 요금은 확인하지 않았다.
 - 역할 지침과 스킬·플러그인 배분은 프로젝트가 쓰던 방식(`team/<role>.md`, `team/config.*.sh`)을 그대로 따른다.
 
@@ -38,7 +38,7 @@
   - 사용자와 대화하고 커밋하는 것은 0번 파인뿐이다. 다른 파인은 PATH 앞의 `bin/guard/git`이 `commit`·`merge`·`rebase`·`cherry-pick`·`revert`·`am`·`pull`·`commit-tree`를 막는다.
 - **공통 지침**: `lib/team-core.md`(공통 규칙·통신)는 모든 역할 지침 뒤에 항상 붙고 프로젝트가 덮어쓸 수 없다. 커스터마이즈 지침은 `team/common/AGENTS.md`에 두며, 대상 프로젝트 `AGENTS.md`에는 그 경로를 가리키는 한 줄만 기록된다(프로젝트의 `team/common/AGENTS.md`가 있으면 그 사본을 가리킴). 프로젝트의 `team/common.md`는 읽지 않고 무시 경고를 낸다. 수정은 파인 재기동 후 반영된다.
 - **interview-prep**: 첫 행의 writer가 lead 역할을 겸한다. 지침은 `team/roles/writer.md`를 그대로 쓴다.
-  - interviewer, researcher, verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../team/roles/researcher.md), [verifier](../../team/roles/verifier.md)
+  - researcher, verifier는 대상 저장소를 읽기만 하고, 산출물은 `docs/interview/` 아래에 둔다. [researcher](../../.claude/agents/researcher.md), [verifier](../../team/roles/verifier.md)
   - 스킬 배분은 역할 이름을 따르므로 writer는 `config.*.sh`의 `writer` 키를 받는다.
 - **planned-change**: 기준선을 측정한 4역할 흐름과 같다. 저장소 기본 `team/members.conf`는 uiux·frontend를 포함한 6역할이다. [업무 처리 흐름](../../team/roles/lead.md#업무-처리-흐름)
 
@@ -112,7 +112,7 @@ SCRIPT_DIR="$PWD" PROJECT_ARG="$proj" bash -c 'source lib/setup-common.sh && set
 
 ## 현재 기준선의 한계
 
-- 9건 모두 고정 4역할 구성이었다. read_only 3건은 수합됐다. small_change는 1건 승인 미확인, 2건은 측정 도구의 유휴 판정 문제로 시간 초과였다. design_review 3건은 승인 미확인이다. [실측 표본](../baseline/2026-12-03-hybrid-tmux-live.md#작업-시작-9건)
+- 9건 모두 고정 4역할 구성이었다. read_only 3건은 수합됐다. small_change는 1건 승인 미확인, 2건은 측정 도구의 유휴 판정 문제로 시간 초과였다. design_review 3건은 승인 미확인이다.
 - 사용량 관측은 Codex 25/25턴, Claude 0/51턴이다. Claude 쪽 비용은 비교할 수 없다.
-- 플러그인 설치를 끈 격리 환경이었다. 유형당 3건이라 P95는 탐색값이다. [환경과 증거 한계](team-baseline.md#격리-실모델-실험)
+- 플러그인 설치를 끈 격리 환경이었다. 유형당 3건이라 P95는 탐색값이다.
 - 따라서 이 예시들은 사례별 후보이고, 효과 판정은 위 통제 비교 뒤에 한다.

@@ -88,10 +88,6 @@ done
 RESTART_ROLE="${TEAM_RESTART_ROLE:-}"
 RESTART_INDEX="" RESTART_PANE=""
 if [ -n "$RESTART_ROLE" ]; then
-    if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-        echo -e "${RED}❌ 계측 실행에서는 역할 재기동을 지원하지 않습니다.${NC}" >&2
-        exit 1
-    fi
     for i in "${!MEMBER_NAMES[@]}"; do
         [ "${MEMBER_NAMES[$i]}" != "$RESTART_ROLE" ] || RESTART_INDEX="$i"
     done
@@ -104,60 +100,6 @@ if [ -n "$RESTART_ROLE" ]; then
     SPEC_MEMBER_MODELS=("${SPEC_MEMBER_MODELS[$RESTART_INDEX]}")
     SPEC_MEMBER_REASONING_EFFORTS=("${SPEC_MEMBER_REASONING_EFFORTS[$RESTART_INDEX]}")
     PANE_COUNT=1
-fi
-
-# ── 기준선 계측(선택) ─────────────────────────────────────
-# TEAM_BASELINE_DIR은 격리 실험에서만 설정한다. 비어 있으면 기존 동작과 환경을 그대로 둔다.
-BASELINE_TOOL="$SCRIPT_DIR/lib/team-baseline.py"
-baseline_record() {
-    # 계측 실행에서만 본문 없는 사건을 기록한다. 기록 실패는 기동을 막지 않는다.
-    [ -n "${TEAM_BASELINE_DIR:-}" ] || return 0
-    python3 -I "$BASELINE_TOOL" record "$TEAM_BASELINE_DIR" "$@" >/dev/null 2>&1 || true
-}
-baseline_abs_paths() {
-    # 실행 디렉터리·상태 경로를 절대 경로로 바꾼다. 파인은 다른 cwd에서 돌기 때문에 상대 경로면 사건이 엉뚱한 곳으로 간다.
-    # 상태 디렉터리는 아직 없을 수 있어 존재를 요구하지 않는 os.path.realpath를 쓴다.
-    local var
-    for var in TEAM_BASELINE_DIR BUSY_STATE_DIR REPORT_STATE_DIR QUEUE_STATE_DIR; do
-        printf -v "$var" '%s' "$(python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "${!var}")"
-    done
-    export TEAM_BASELINE_DIR
-}
-# 잠금 경로는 내부에서만 정한다. 상속된 값이 일반 기동의 정리 대상이 되지 않게 비운다.
-BASELINE_LOCK=""
-baseline_unlock() {
-    # 같은 실행 디렉터리의 기동 잠금을 푼다. 잠금이 없으면 아무것도 하지 않는다.
-    [ -z "${BASELINE_LOCK:-}" ] || rmdir "$BASELINE_LOCK" 2>/dev/null || true
-    BASELINE_LOCK=""
-}
-if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-    baseline_abs_paths
-    # 파일 생성·세션 종료 전에 실행 명세와 실제 소켓·프로젝트·상태 경로·역할을 대조한다.
-    # 바깥 tmux에서 실행하면 $TMUX의 운영 소켓을 상속하므로 명세와 달라 거부된다.
-    baseline_socket="${TMUX%%,*}"
-    [ -n "$baseline_socket" ] || baseline_socket="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/default"
-    baseline_members=()
-    for ((i = 0; i < ${#MEMBER_NAMES[@]}; i++)); do baseline_members+=("${MEMBER_NAMES[$i]}:${MEMBER_AGENTS[$i]}"); done
-    # 공급자 홈(HOME·CODEX_HOME·CLAUDE_CONFIG_DIR)도 실행 디렉터리 안이어야 한다. 상속된 값이 원래 인증으로 이어지는 것을 막는다.
-    python3 -I "$BASELINE_TOOL" verify "$TEAM_BASELINE_DIR" "$PROJECT_DIR" "$baseline_socket" "$SESSION" \
-        "$BUSY_STATE_DIR" "$REPORT_STATE_DIR" "$QUEUE_STATE_DIR" "$HOME/" "${CODEX_HOME:-$HOME/.codex}" \
-        "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "${baseline_members[@]}" || {
-        echo -e "${RED}❌ 기준선 실행 명세와 실험 환경(프로젝트·tmux 소켓·상태 경로·역할)이 맞지 않습니다.${NC}" >&2
-        exit 1
-    }
-    # 같은 실행 디렉터리의 기동을 직렬화한다. 다른 기동이 세션을 만드는 중에 아래 세션 종료로 넘어가지 않게 한다.
-    if ! mkdir "$TEAM_BASELINE_DIR/setup.lock" 2>/dev/null; then
-        echo -e "${RED}❌ 같은 실행 디렉터리의 기동 잠금(setup.lock)이 이미 있습니다. 다른 기동이 끝났는지 확인하세요.${NC}" >&2
-        exit 1
-    fi
-    BASELINE_LOCK="$TEAM_BASELINE_DIR/setup.lock"
-    trap baseline_unlock EXIT
-    # 실험은 기존 세션을 종료·재사용하지 않는다.
-    if tmux has-session -t "=$SESSION" 2>/dev/null; then
-        echo -e "${RED}❌ 실험 소켓에 세션 '$SESSION'이 이미 있습니다. 새 실행 디렉터리를 쓰세요.${NC}" >&2
-        exit 1
-    fi
-    baseline_record setup_started
 fi
 
 # 혼합 팀에서는 실제 배정된 공급자 모두를 준비한다. 공급자 값은 load_team_members가 검증한다.
@@ -411,15 +353,6 @@ say_state_exports() {
     # 파인 환경이 달라도 say와 훅이 같은 상태 경로를 쓰도록 export 문을 만든다.
     printf 'export SAY_BUSY_DIR=%s SAY_REPORT_DIR=%s SAY_QUEUE_DIR=%s' \
         "$(shell_quote "$BUSY_STATE_DIR")" "$(shell_quote "$REPORT_STATE_DIR")" "$(shell_quote "$QUEUE_STATE_DIR")"
-    # 계측 실행에서만 파인 실행과 Stop 훅의 drain 경로에 실행 디렉터리를 넘긴다.
-    [ -z "${TEAM_BASELINE_DIR:-}" ] || printf ' TEAM_BASELINE_DIR=%s' "$(shell_quote "$TEAM_BASELINE_DIR")"
-}
-
-baseline_hook_cmd() {
-    # 사용법: baseline_hook_cmd <역할> <공급자> <파인> — 계측 실행에서만 훅 recorder 명령을 출력한다.
-    [ -n "${TEAM_BASELINE_DIR:-}" ] || return 0
-    printf 'python3 -I %s hook %s %s %s %s' "$(shell_quote "$BASELINE_TOOL")" "$(shell_quote "$TEAM_BASELINE_DIR")" \
-        "$(shell_quote "$1")" "$2" "$(shell_quote "$(tmux display-message -p -t "$3" '#{session_id}:#{pane_id}')")"
 }
 
 # 사용법: fence_strip <파일> — 코드 펜스(``` 또는 ~~~, 3자 이상)를 제외한 비어 있지 않은 줄을 출력한다. 닫는 펜스는 같은 문자로 열 때보다 길거나 같아야 한다.
@@ -634,7 +567,6 @@ start_claude_in_pane() {
     local log_cmd
     log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR")"
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
-    # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
 
     # 활성화할 플러그인을 "plugin<TAB>마켓플레이스 리포"로 넘긴다. 출처도 전달해야 플러그인을 찾는다.
     local plugin plugin_specs=()
@@ -654,7 +586,6 @@ start_claude_in_pane() {
     SETTINGS_ROLE="$role" SETTINGS_COORD_ROLE="${COORD_ROLE:-lead}" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
     SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" SETTINGS_PLAYWRIGHT="$playwright" \
     SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" \
-    SETTINGS_BASELINE_CMD="$(baseline_hook_cmd "$role" claude "$pane")" \
         python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
 import json
 import os
@@ -667,26 +598,21 @@ def hook(command, matcher=None):
     return entry
 
 env = os.environ
-# 계측 실행은 원문 로깅(log-hook) 대신 허용 필드만 쓰는 recorder를 단다. busy·report·drain·rtk는 유지한다.
-rec = env["SETTINGS_BASELINE_CMD"]
-start_log = hook(rec) if rec else hook(env["SETTINGS_LOG_CMD"])
-tool_log = [] if rec else [hook(env["SETTINGS_LOG_CMD"], "*")]
-recorder = [hook(rec)] if rec else []
+start_log = hook(env["SETTINGS_LOG_CMD"])
+tool_log = [hook(env["SETTINGS_LOG_CMD"], "*")]
 settings = {
     # 200K에서 세션을 유지한 채 압축하고 번들 스킬의 프롬프트 고정비를 줄인다.
     "env": {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"},
     # 낮은 pane에선 우회 모드 경고창의 동의 선택지가 잘려 응답할 수 없다.
     "skipDangerousModePermissionPrompt": True,
-    # 무인 파인에서 팀 밖 Claude 메시지가 승인 대기 후 폐기되지 않도록 수신을 허용한다.
-    "crossSessionInbound": "accept",
     "hooks": {
-        "Stop": recorder + [hook(env["SETTINGS_STOP_CMD"])],
+        "Stop": [hook(env["SETTINGS_STOP_CMD"])],
         # 로깅은 rtk 훅과 별도 matcher로 둔다.
         "PreToolUse": [hook("rtk hook claude", "Bash")] + tool_log,
         "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"]), hook(env["SETTINGS_RECEIPT_CMD"])],
-        "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])] + recorder,
+        "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])],
         # API 오류·한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 lead에 미보고 신호가 간다.
-        "StopFailure": recorder + [hook(env["SETTINGS_STOP_CMD"])],
+        "StopFailure": [hook(env["SETTINGS_STOP_CMD"])],
         },
     }
 if env["SETTINGS_PLAYWRIGHT"]:
@@ -776,7 +702,6 @@ write_codex_role_agents() {
         HOOKS_BUSY_CLEAR="$BUSY_CLEAR_CMD" \
         HOOKS_RECEIPT_CMD="$RECEIPT_CMD" \
         HOOKS_INTERRUPT_CMD="$BUSY_CLEAR_CMD; $STOP_DRAIN_CMD" \
-        HOOKS_BASELINE_CMD="$(baseline_hook_cmd "$role" codex "$SESSION:$pane_id")" \
         HOOKS_BUSY_START="$BUSY_START_CMD" \
         python3 -I - <<'PY'
 import json
@@ -799,16 +724,6 @@ hooks = {
     # 사용자 중단은 Stop 없이 끝난다. 사용자가 파인 앞에 있으므로 미보고 신호 없이 busy만 풀고 큐를 흘린다.
     "Interrupt": [hook(env["HOOKS_INTERRUPT_CMD"])],
     }
-# 계측 실행은 원문 로깅을 recorder로 바꾸고 busy·report·drain은 유지한다(Claude와 동일).
-rec = env["HOOKS_BASELINE_CMD"]
-if rec:
-    del hooks["PreToolUse"]
-    hooks["UserPromptSubmit"][0] = hook(rec)
-    hooks["Stop"].insert(0, hook(rec))
-    hooks["SessionStart"].append(hook(rec, "startup|resume|clear|compact"))
-    # 모델 요청 시도별 토큰과 사용자 중단은 Codex만 훅으로 준다.
-    hooks["PostModelRequest"] = [hook(rec)]
-    hooks["Interrupt"].insert(0, hook(rec))
 json.dump({"hooks": hooks}, sys.stdout)
 PY
 )"
@@ -817,8 +732,6 @@ PY
     if [ -e "$work_dir/.codex/hooks.json" ] || [ -L "$work_dir/.codex/hooks.json" ]; then
         team_owned_adopt_identical "$work_dir" .codex/hooks.json "$hooks_json" && return 0
         echo -e "${YELLOW}  ⚠️  $role: 기존 .codex/hooks.json이 있어 갱신을 건너뜁니다 (기존 훅 보존, 현재 세션용 종료 신호·busy 마커 경로는 갱신되지 않음)${NC}" >&2
-        # 계측 실행은 사용자 훅의 본문 로깅 여부를 보장할 수 없으므로 기동을 보류한다.
-        [ -z "${TEAM_BASELINE_DIR:-}" ] || return 1
         return 0
     fi
     printf '%s' "$hooks_json" > "$work_dir/.codex/hooks.json"
@@ -843,8 +756,7 @@ start_codex_in_pane() {
     if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills "$role")" ]; then
         gstack_env="export GSTACK_STATE_ROOT=$(shell_quote "$TEAM_SKILLS_ROOT/_assets/gstack/state") && "
     fi
-    # 계측 실행은 recorder 훅을 확인하지 못하면 기동하지 않는다.
-    write_codex_role_agents "$role" "$work_dir" "$pane_id" "$state_key" || [ -z "${TEAM_BASELINE_DIR:-}" ] || return 1
+    write_codex_role_agents "$role" "$work_dir" "$pane_id" "$state_key" || true
 
     local model_arg="--model $(shell_quote "$model")"
 
@@ -989,15 +901,7 @@ if [ -n "$existing_project" ] && [ "$existing_project" != "$PROJECT_DIR" ]; then
     exit 1
 fi
 replace_existing_session() {
-    # 기존 세션을 정리한다. 실험 모드는 세션을 절대 종료하지 않고, 있으면 거부한다(사전 점검 중 생긴 세션은 다른 실행의 것).
-    # 실험 분기와 종료 분기를 나눠 두 has-session 사이에 생긴 세션이 종료로 이어지지 않게 한다.
-    if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-        if tmux has-session -t "=$SESSION" 2>/dev/null; then
-            echo -e "${RED}❌ 실험 소켓에 세션 '$SESSION'이 이미 있습니다. 새 실행 디렉터리를 쓰세요.${NC}" >&2
-            return 1
-        fi
-        return 0
-    fi
+    # 기존 세션을 정리한다.
     tmux has-session -t "=$SESSION" 2>/dev/null || return 0
     tmux kill-session -t "=$SESSION"
     # 비동기 정리가 끝나기 전에 같은 이름으로 세션을 재생성하지 않도록 기다린다.
@@ -1072,6 +976,33 @@ mkdir -p "$TEAM_SKILLS_ROOT"
 [ -e "$TEAM_SKILLS_ROOT/.gitignore" ] || printf '*\n' > "$TEAM_SKILLS_ROOT/.gitignore"
 reset_generated_team_files
 mkdir -p "$RUNTIME_DIR"
+
+# 서브에이전트 정의(.claude/agents)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
+# 역할 재기동은 전체 설정이 아니므로 복사하지 않는다.
+if [ -z "${RESTART_ROLE:-}" ] && [ -n "${USED_AGENTS[claude]:-}" ] && [ -d "$SCRIPT_DIR/.claude/agents" ] \
+    && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
+    mkdir -p "$PROJECT_DIR/.claude/agents"
+    # 복사한 파일은 사용자 커밋에 섞이지 않도록 git 로컬 제외 목록에 올린다. 사용자 파일은 건드리지 않는다.
+    git_exclude="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude 2>/dev/null || true)"
+    [ -z "$git_exclude" ] || git_exclude="$(cd "$PROJECT_DIR" && realpath -m "$git_exclude")"
+    # 복사본의 "이름 sha256" 기록. 기록과 같은(복사한 그대로인) 파일만 새 버전으로 갱신한다.
+    agents_owned="$TEAM_SKILLS_ROOT/agents.owned" agents_owned_new=""
+    for f in "$SCRIPT_DIR/.claude/agents/"*.md; do
+        agent_file="$PROJECT_DIR/.claude/agents/${f##*/}"
+        if [ -e "$agent_file" ] || [ -L "$agent_file" ]; then
+            [ -f "$agent_file" ] && [ ! -L "$agent_file" ] || continue
+            cmp -s "$f" "$agent_file" ||
+                grep -qxF "${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
+        fi
+        cp "$f" "$agent_file"
+        agents_owned_new+="${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)"$'\n'
+        [ -z "$git_exclude" ] || {
+            mkdir -p "$(dirname "$git_exclude")"
+            grep -qxF "/.claude/agents/${f##*/}" "$git_exclude" 2>/dev/null || printf '/.claude/agents/%s\n' "${f##*/}" >> "$git_exclude"
+        }
+    done
+    printf '%s' "$agents_owned_new" > "$agents_owned"
+fi
 
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
 
@@ -1207,6 +1138,11 @@ for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     role="${MEMBER_NAMES[$role_index]}"
     role_skills_dir="$TEAM_SKILLS_ROOT/$role/.claude/skills"
     mkdir -p "$role_skills_dir"
+    # 서브에이전트 탐색은 cwd에서 저장소 루트까지만 올라가므로, git이 아닌 프로젝트에서도 찾도록 역할 cwd에 링크한다.
+    # --add-dir는 프로젝트 .claude/skills까지 불러와 역할별 스킬 제한을 깨므로 쓰지 않는다.
+    if [ -d "$PROJECT_DIR/.claude/agents" ]; then
+        link_owned_skill "$(realpath "$PROJECT_DIR/.claude/agents")" "$TEAM_SKILLS_ROOT/$role/.claude/agents" "$TEAM_SKILLS_ROOT/$role" || true
+    fi
     granted=()
     for plugin_key in "${!CLAUDE_PLUGIN_ROLES[@]}"; do
         plugin="${plugin_key%@*}"
@@ -1496,14 +1432,12 @@ create_team_session() {
     tmux set-environment -t "$SESSION" SAY_REPORT_DIR "$REPORT_STATE_DIR"
     tmux set-environment -t "$SESSION" SAY_QUEUE_DIR "$QUEUE_STATE_DIR"
     tmux set-environment -t "$SESSION" PATH "${TEAM_PATH:-$PATH}"   # 세션 범위만 — 전역 환경은 건드리지 않는다
-    [ -z "${TEAM_BASELINE_DIR:-}" ] || tmux set-environment -t "$SESSION" TEAM_BASELINE_DIR "$TEAM_BASELINE_DIR"
     first_window="$(tmux list-windows -t "$SESSION" -F '#{window_index}' | head -1)"
     tmux set-window-option -t "$SESSION:$first_window" pane-base-index 0
     if [ "$first_window" != 0 ]; then
         tmux move-window -s "$SESSION:$first_window" -t "$SESSION:0"
     fi
 }
-baseline_record preflight_finished outcome=ok
 # 역할 재기동은 기존 세션·레이아웃을 그대로 쓴다(파인 교체와 표시 갱신은 restart_role_pane에서 끝났다).
 if [ -z "$RESTART_ROLE" ]; then
 create_team_session
@@ -1551,17 +1485,11 @@ done
 start_agent_in_pane() {
     # 파인 하나에 에이전트를 띄우고 보존된 say 큐를 다시 가동한다.
     # 멤버 순번과 tmux 파인 번호는 역할 재기동에서만 다르다.
-    local pane="$1" rc=0 baseline_pane target="$SESSION:0.${RESTART_PANE:-$1}"
+    local pane="$1" rc=0 target="$SESSION:0.${RESTART_PANE:-$1}"
     if [ "${MEMBER_AGENTS[$pane]}" = "claude" ]; then
         start_claude_in_pane "$target" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
     else
         start_codex_in_pane "$target" "${SPEC_MEMBER_MODELS[$pane]}" "${MEMBER_NAMES[$pane]}" "${SPEC_MEMBER_REASONING_EFFORTS[$pane]}" || rc=$?
-    fi
-    # 부모의 순차 wait와 무관하게 역할별 기동 반환 시점을 기록한다.
-    if [ -n "${TEAM_BASELINE_DIR:-}" ]; then
-        baseline_pane="$(tmux display-message -p -t "$target" '#{session_id}:#{pane_id}' 2>/dev/null || true)"
-        baseline_record pane_ready role="${MEMBER_NAMES[$pane]}" provider="${MEMBER_AGENTS[$pane]}" \
-            pane_id="$baseline_pane" outcome="$([ "$rc" -eq 0 ] && echo ok || echo failed)"
     fi
     [ "$rc" -eq 0 ] || return "$rc"
 
@@ -1572,8 +1500,7 @@ start_agent_in_pane() {
 # 병렬 출력은 역할별 파일에 모아 순서대로 표시한다. 로그인은 사전 요구사항 단계에서 끝났다.
 start_pids=() start_rcs=() failed_panes=()
 for ((pane = 0; pane < PANE_COUNT; pane++)); do
-    # 계측 실행은 파인 출력을 파일에 남기지 않고 pane_ready 상태값으로 대신한다.
-    pane_log="$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"; [ -z "${TEAM_BASELINE_DIR:-}" ] || pane_log=/dev/null
+    pane_log="$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"
     start_agent_in_pane "$pane" > "$pane_log" 2>&1 &
     start_pids[$pane]=$!
 done
@@ -1593,12 +1520,10 @@ for ((pane = 0; pane < PANE_COUNT; pane++)); do
         echo -e "${RED}❌ 실행 실패 (종료 코드 ${start_rcs[$pane]})${NC}"
         failed_panes+=("${MEMBER_NAMES[$pane]}")
     fi
-    [ -n "${TEAM_BASELINE_DIR:-}" ] || sed 's/^/    /' "$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"
+    sed 's/^/    /' "$RUNTIME_DIR/pane-start-${RESTART_INDEX:-$pane}.log"
 done
 
 # ── 완료 ────────────────────────────────────────────────────
-# 파인 기동이 끝났으므로 같은 실행의 다음 기동을 허용한다(attach 중에도 잠금을 쥐지 않는다).
-[ -z "${TEAM_BASELINE_DIR:-}" ] || baseline_unlock
 # 실패 시 세션을 남겨 attach로 확인할 수 있게 한다.
 if [ ${#failed_panes[@]} -gt 0 ]; then
     echo -e "\n${RED}❌ 기동 실패 파인: ${failed_panes[*]} — tmux attach -t $SESSION 으로 화면을 확인하세요.${NC}" >&2

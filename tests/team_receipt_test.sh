@@ -12,7 +12,7 @@ trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 receipt() { python3 -I "$repo_dir/lib/team-receipt.py" "$@"; }
 
-unset TMUX TMUX_PANE PROJECT_DIR SAY_MESSAGE_ID TEAM_BASELINE_DIR
+unset TMUX TMUX_PANE PROJECT_DIR SAY_MESSAGE_ID
 export TMUX_TMPDIR="$t/tmux" HOME="$t/home"
 export SAY_BUSY_DIR="$t/state/busy" SAY_REPORT_DIR="$t/state/say" SAY_QUEUE_DIR="$t/state/queue"
 busy="$SAY_BUSY_DIR"

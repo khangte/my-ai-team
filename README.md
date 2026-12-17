@@ -103,6 +103,19 @@ reviewer|gpt-6.1-sol|medium
 - 새 역할 추가 시 `team/roles/{역할}.md` 작성, 배분표에 스킬 배정
 - 상세: [스킬·플러그인 가이드](docs/guides/skill-allocation.md)
 
+### 서브에이전트
+
+파인으로 상주할 필요 없는 짧은 작업은 Claude Code 서브에이전트로 처리합니다. 정의는 `.claude/agents/`에 있고, 팀에 Claude 역할이 있으면 setup이 대상 프로젝트의 `.claude/agents/`로 복사합니다. 프로젝트에 같은 이름의 파일이 있으면 덮어쓰지 않습니다.
+
+| 에이전트 | 모델 | 역할 |
+| --- | --- | --- |
+| `researcher` | sonnet | 코드·git 이력·웹·공식 문서·논문을 읽기 전용으로 조사해 출처와 함께 보고 |
+| `test-runner` | haiku | 테스트·빌드·린트 실행 후 종료 코드와 실패 항목만 보고 |
+| `browser-checker` | sonnet | Playwright로 화면을 확인하고 스크린샷 경로와 문제만 보고 |
+
+- 구현·조사 역할이 `Agent` 도구로 호출합니다. Codex 파인은 호출할 수 없어 `say lead`로 요청합니다.
+- 단순 코드 탐색은 `caveman:cavecrew-investigator`(lead·writer 한정)를 씁니다.
+
 ## 운영
 
 ### 세션 관리
@@ -163,6 +176,7 @@ ai-setup/
 ├── lib/                 # 설치·실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl·mac·docker)
 ├── team/                # 기본 팀 구성·역할 지침·스킬 배분표 (roles/: 역할 지침, common/: 대상 프로젝트 루트에 병합되는 파일)
+├── .claude/agents/      # 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
 ├── CLAUDE.md·AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md를 가리키는 한 줄)
 ├── Dockerfile
 ├── tests/

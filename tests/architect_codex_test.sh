@@ -44,7 +44,6 @@ test "${CLAUDE_PLUGIN_ROLES[ponytail@ponytail]}" = "architect backend frontend"
 test "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" = "frontend uiux"
 test "$CODEX_PLAYWRIGHT_ROLES" = "frontend uiux"
 for role in "${MEMBER_NAMES[@]}"; do
-    test "$role" != "researcher"
     test -s "$repo_dir/team/roles/$role.md"
 done
 test -s "$repo_dir/team/roles/uiux.md"

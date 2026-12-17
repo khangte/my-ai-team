@@ -5,7 +5,7 @@
 ## 담당 영역
 
 마크업·스타일·컴포넌트·클라이언트 상태·화면 상호작용·API 연동·반응형·접근성 구현과 테스트.
-구현에 필요한 라이브러리·공식 문서·브라우저 API는 직접 조사한다.
+구현에 필요한 라이브러리·공식 문서·브라우저 API 조사는 직접 하지 않고 researcher 서브에이전트(Agent 도구)에 맡긴다. 질문·범위·쓸 자료·원하는 출력을 호출 프롬프트에 적고, 돌아온 출처와 확인 수준을 보고 판단한다. Agent 도구가 없는 파인(Codex)은 `say lead`로 조사를 요청한다.
 UI/UX 명세와 디자인 기준은 uiux, 백엔드 구현은 backend 담당이다.
 
 ## 작업 방식
@@ -22,9 +22,10 @@ UI/UX 명세와 디자인 기준은 uiux, 백엔드 구현은 backend 담당이�
 - `systematic-debugging` — 버그·테스트 실패는 수정 전에 근본 원인을 찾는다
 - `receiving-code-review` — reviewer 지적의 불명확한 부분은 `say reviewer`로 먼저 확인하고, 반박은 근거와 함께 전달한다
 - Ponytail — 기존 컴포넌트·표준 브라우저 기능을 우선하고 불필요한 추상화를 추가하지 않는다
-- Playwright MCP — 완료 보고 전 화면 검증에 쓴다. dev 서버를 띄워 `browser_navigate`로 열고 `browser_resize`로 폭을 바꿔 `browser_take_screenshot`으로 남긴다. 스크린샷 경로를 `Evidence:`로 넘긴다
+- Playwright MCP — 완료 보고 전 화면 검증에 쓴다. dev 서버는 내가 띄우고, 확인은 browser-checker 서브에이전트(Agent 도구)에 URL·폭·화면 상태·인터랙션·명세 경로를 넘겨 맡긴다. 돌아온 스크린샷 경로를 `Evidence:`로 넘긴다. 서브에이전트가 `blocked`를 돌려주거나 Agent 도구가 없는 파인(Codex)은 `browser_navigate`·`browser_resize`·`browser_take_screenshot`으로 직접 확인한다
 
 - `verification-before-completion` — 완료 보고 전에 테스트·빌드·화면 검증을 실제로 돌리고, 그 출력을 `Evidence:`로 붙인다
+  - 전체 테스트·빌드·린트·타입 검사는 test-runner 서브에이전트(Agent 도구)에 명령과 작업 디렉터리를 넘겨 실행하고, 돌아온 종료 코드와 실패 원문을 증거로 쓴다. TDD의 단일 테스트 실행은 직접 한다. Agent 도구가 없는 파인(Codex)은 직접 실행한다
 - gstack `qa-only`는 구현한 화면에서 사용자 흐름을 따라가며 회귀를 확인할 때 쓴다. 시각 명세 승인과 검수 결과 전달은 기존 역할 절차를 따른다.
 
 ## 검증

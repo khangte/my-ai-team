@@ -149,9 +149,9 @@ cwd가 홈 밖일 때만 성립한다.
 `bin/say`. 선택의 근거가 비용에도 걸려 있어 여기 적는다.
 
 먼저 흔한 오해 하나. **`--setting-sources project` 때문에 `say`를 쓰는 것이
-아니다.** cross-session messaging(`SendMessage`)은 파인에서도 켜져 있다 —
-`start_claude_in_pane()`이 `crossSessionInbound: accept`를 함께 주입한다.
-즉 두 방식 다 쓸 수 있는 상태이고, `say`는 기능 제약이 아니라 선택이다.
+아니다.** cross-session messaging(`SendMessage`) 수신은 켜지 않는다 —
+권한 확인 없이 도는 파인을 팀 밖 세션이 조종하지 못하게
+`crossSessionInbound`를 주입하지 않는다. 팀 안 통신은 `say`로 한다.
 
 실측 비교(파인 조건 재현):
 

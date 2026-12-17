@@ -28,8 +28,6 @@ declare -A CODEX_SUPERPOWERS_SKILL_SETS=(
     [backend]="systematic-debugging receiving-code-review verification-before-completion"
     [reviewer]=""
     [writer]="receiving-code-review"
-    [interviewer]="brainstorming"
-    [researcher]=""
     [verifier]=""
 )
 
@@ -37,7 +35,6 @@ declare -A CODEX_SUPERPOWERS_SKILL_SETS=(
 declare -A CODEX_GSTACK_SKILL_SETS=(
     [lead]="spec plan-eng-review"
     [architect]="diagram"
-    [interviewer]="scrape browse"
     [uiux]="design-review design-html plan-design-review"
     [frontend]="qa-only"
     [backend]="health"

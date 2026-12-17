@@ -15,7 +15,7 @@ declare -A CLAUDE_PLUGIN_MARKETPLACES=(
 # 선택 스킬의 원본이 필요할 때만 설치한다. 설치된 플러그인은 상태만 출력한다.
 declare -A CLAUDE_PLUGIN_ROLES=(
     ["superpowers@anthropic-plugin-directory"]=""
-    ["serena@claude-plugins-official"]="architect backend frontend reviewer researcher verifier"
+    ["serena@claude-plugins-official"]="architect backend frontend reviewer verifier"
     ["playwright@claude-plugins-official"]="frontend uiux"
     ["ponytail@ponytail"]="architect backend frontend"
     ["caveman@caveman"]="lead writer"
@@ -30,8 +30,6 @@ declare -A CLAUDE_SUPERPOWERS_SKILL_SETS=(
     [backend]="systematic-debugging receiving-code-review verification-before-completion"
     [reviewer]=""
     [writer]="receiving-code-review"
-    [interviewer]="brainstorming"
-    [researcher]=""
     [verifier]=""
 )
 
@@ -44,5 +42,4 @@ declare -A CLAUDE_GSTACK_SKILL_SETS=(
     [frontend]="qa-only"
     [backend]="health"
     [reviewer]="review"
-    [interviewer]="scrape browse"
 )
