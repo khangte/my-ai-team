@@ -16,6 +16,8 @@ repo_conf_before="$(sha256sum "$repo_dir/team/members.conf")"
 
 # 운영 세션과 섞이지 않도록 이 셸의 tmux 연결 정보를 모두 끊는다.
 unset TMUX TMUX_PANE CODEX_HOME CLAUDE_CONFIG_DIR PROJECT_DIR
+# 모의 Codex의 유니코드 프롬프트를 tmux가 그대로 보존하게 한다.
+export LC_ALL=C.UTF-8
 export TMUX_TMPDIR="$t/tmux" HOME="$t/home" SHELL=/bin/bash STUB_MARK="$t/stub.log"
 export SAY_BUSY_DIR="$t/state/busy" SAY_REPORT_DIR="$t/state/say" SAY_QUEUE_DIR="$t/state/queue"
 
@@ -34,8 +36,36 @@ cat > "$HOME/.local/bin/codex" <<'EOF'
 #!/bin/bash
 echo "codex $*" >> "$STUB_MARK"
 [ -e "$STUB_MARK.codex-ok" ] || exit 97
-case "$*" in *--model*) [ ! -e "$STUB_MARK.codex-fail" ] || exit 1; echo '› Ask Codex to do anything'; exec sleep 600 ;; esac
-exit 0
+case "$*" in *--model*) ;; *) exit 0 ;; esac
+[ ! -e "$STUB_MARK.codex-fail" ] || exit 1
+stty -echo -icanon min 1
+# TUI처럼 현재 화면을 다시 그려 닫힌 메뉴와 이전 입력이 캡처에 남지 않게 한다.
+draw() { printf '\033[2J\033[H%s\n' "$@"; }
+draw '› Ask Codex to do anything'
+buf='' menu=''
+while IFS= read -rsn1 ch; do
+    if [ -n "$menu" ]; then
+        case "$ch" in
+            t) touch "$STUB_MARK.codex-hooks-trusted"; draw 'Lifecycle hooks from project' 'enter details · esc close' ;;
+            $'\e') menu=''; draw '› Ask Codex to do anything' ;;
+        esac
+    elif [ "$ch" = $'\x15' ]; then
+        buf=''
+        draw '› Ask Codex to do anything'
+    elif [ -z "$ch" ]; then
+        if [ "$buf" = /hooks ]; then
+            menu=1
+            draw 'Lifecycle hooks from project  t trust all'
+        elif [ -n "$buf" ]; then
+            printf '%s\n' "$buf" >> "$STUB_MARK.codex-submitted"
+            draw "$buf" '› Ask Codex to do anything'
+        fi
+        buf=''
+    else
+        buf+="$ch"
+        draw "› $buf"
+    fi
+done
 EOF
 for n in npx git bun; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_MARK"\nexit 97\n' "$n" > "$HOME/.local/bin/$n"; done
 printf '#!/bin/bash\nexit 0\n' > "$HOME/.local/bin/rtk"
@@ -146,6 +176,7 @@ grep -q 'queued while codex started' "$qf" || fail "기동 실패 파인에서 �
 ! tmux capture-pane -p -t rr-test:0.3 | grep -qF 'queued while codex started' || fail "기동 실패 파인 셸에 입력됨"
 rm -f "$STUB_MARK.codex-fail"
 out="$(run_team restart-role code-reviewer "$p")" || fail "Codex 재기동 실패: $out"
+[ -f "$STUB_MARK.codex-hooks-trusted" ] || fail "Codex 훅 신뢰 키가 메뉴에 전달되지 않음"
 grep -q -- '^codex .*--model gpt-6.2-sol' "$STUB_MARK" || fail "codex 기동 인자 없음: $(cat "$STUB_MARK")"
 key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
 grep -qx start "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 없음: $(cat "$t/state/busy/$key" 2>/dev/null)"
@@ -153,9 +184,16 @@ grep -qx start "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 �
 touch -d '-60 seconds' "$t/state/busy/$key"
 # 남은 항목은 재기동 뒤 drain이 띄운 watcher가 유예 만료 후 보낸다(watcher가 있으면 --drain-one은 물러난다).
 timeout 20 "$repo_dir/bin/say" --drain-one rr-test:0.3 > /dev/null 2>&1
-for _ in $(seq 1 100); do [ -s "$qf" ] || [ -e "$qf.lock" ] || break; sleep 0.2; done
+for _ in $(seq 1 100); do
+    if [ ! -s "$qf" ] && [ ! -e "$qf.lock" ] &&
+        grep -qF 'queued while codex started' "$STUB_MARK.codex-submitted" 2>/dev/null; then
+        break
+    fi
+    sleep 0.2
+done
 [ ! -s "$qf" ] || fail "기동 유예 뒤에도 Codex 파인 큐가 막힘: $(cat "$qf")"
-tmux capture-pane -p -t rr-test:0.3 | grep -qF 'queued while codex started' || fail "Codex 파인에 큐 항목이 입력되지 않음"
+grep -qF 'queued while codex started' "$STUB_MARK.codex-submitted" ||
+    fail "Codex 파인에 큐 항목이 제출되지 않음: $(tmux capture-pane -p -t rr-test:0.3 | grep . | tail -8)"
 
 [ "$(sha256sum "$repo_dir/team/members.conf")" = "$repo_conf_before" ] || fail "저장소 team/members.conf가 바뀜"
 echo "PASS: team_restart_role_test"
