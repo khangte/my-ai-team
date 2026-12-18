@@ -35,3 +35,7 @@ graphify-out/
 
 # 아직 구현·승인이 끝나지 않은 로컬 설계 메모 (커밋 대상 아님)
 docs/superpowers/
+
+# Codex 로컬 설정
+.agents/
+!.codex/agents/
