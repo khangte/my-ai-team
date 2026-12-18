@@ -1,7 +1,6 @@
-# 이 리포는 bash 스크립트와 마크다운 문서로만 구성된다.
-# 언어별 빌드 산출물 규칙은 해당하는 것이 없어 두지 않는다.
+# bash 스크립트와 마크다운만 있는 리포라 언어별 빌드 산출물 규칙은 두지 않는다.
 
-# 환경변수 (API 키 등)
+# 비밀값
 .env
 
 # 로그
@@ -15,32 +14,21 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Claude Code 로컬 설정 (settings.local.json은 개인 환경값이라 공유하지 않는다)
-# 서브에이전트 정의(.claude/agents/)만 저장소에 올린다.
+# 에이전트 로컬 설정: 서브에이전트 정의(agents/)만 저장소에 올린다.
 .claude/*
 !.claude/agents/
+.codex/*
+!.codex/agents/
+.agents/
 .claudeignore
 
-# setup-team.sh가 만드는 역할별 스킬 격리 디렉터리 (런타임 생성물)
+# 런타임 생성물: setup-team.sh 역할별 스킬 격리, log-hook 로그, graphify 산출물
 .team/
-
-# log-hook이 쌓는 프롬프트·툴 로그 (런타임 생성물)
-# 디렉터리 안에도 자체 .gitignore가 생기지만, 여기 명시해 의도를 드러낸다.
 .team-logs/
-# 이전 이름(기존 로그 보호용)
-.claude-logs/
-
-# graphify 스킬 산출물 (런타임 생성물)
 graphify-out/
 
-# 아직 구현·승인이 끝나지 않은 로컬 설계 메모 (커밋 대상 아님)
+# 로컬에만 두는 문서: 미승인 설계 메모와 ai-setup 자체 개발 기록
 docs/superpowers/
-
-# Codex 로컬 설정
-.agents/
-!.codex/agents/
-
-# ai-setup 자체 개발 기록 (로컬 보관, 배포 제외)
 docs/architect-review/
 docs/archive/
 docs/plans/
