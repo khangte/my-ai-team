@@ -29,7 +29,7 @@ matcher가 없으므로 `startup`·`resume`·`clear`·`compact` **모든 소스�
 - 그 외 소스 — 기존 플래그(`~/.claude/.caveman-active`)가 유효하면 그것을 유지한다(세션 중 바꾼 모드를 덮지 않기 위함)
 - `off`면 플래그를 지우고 규칙을 주입하지 않는다. 단 다음 `startup`에서 다시 기본값으로 살아난다
 
-**실증 두 건.** lead가 관찰한 `SessionStart:compact hook success: CAVEMAN MODE ACTIVE`는 compact 소스,
+**실증 두 건.** team-lead가 관찰한 `SessionStart:compact hook success: CAVEMAN MODE ACTIVE`는 compact 소스,
 그리고 이 architect 파인의 최초 기동 세션 시스템 프롬프트에는
 `SessionStart:startup hook success: CAVEMAN MODE ACTIVE — level: full`이 들어와 있다.
 즉 plain startup에서도 이미 켜진다 — `setup-team.sh`가 훅을 따로 걸 이유가 없다.
@@ -43,7 +43,7 @@ cwd에서 상위로 올라가며 찾은 `.caveman/config.json`·`.caveman.json` 
 훅이 없어서 안 켜지는 게 아니라, **훅이 조용히 실패해서 안 켜진다.** 훅 커맨드는 `node`를 이름으로만 부르는데
 node가 nvm 아래 버전 디렉터리(`~/.nvm/versions/node/v20.20.2/bin`)에 있다. PATH에 없으면 훅은
 non-blocking으로 실패하고 파인은 caveman이 안 걸린 채 뜬다 — `docs/guides/token-cost.md` 218-223행에 이미
-lead 파인에서 재현된 사고로 기록돼 있다.
+team-lead 파인에서 재현된 사고로 기록돼 있다.
 
 `setup-team.sh:42`가 `NVM_BIN`을 PATH에 넣지만 그건 **스크립트 자신의 셸**이다. 파인은 tmux 페인 셸에서
 `setup-team.sh:281`의 `export PATH='$BIN_DIR':$PATH`로 뜨므로, node 경로는 tmux 서버가 물려준 환경에
@@ -64,8 +64,8 @@ lead 파인에서 재현된 사고로 기록돼 있다.
 기존 "ponytail·caveman은 전 파인에 준다 …" 문단을 아래로 바꾼다.
 
 ```bash
-# caveman은 전 파인에 준다. 켠 파인이 아니라 lead가 이득을 회수하는 구조이고
-# (파인들의 보고가 전부 lead 입력이 된다), 출력 문체를 팀 전체에서 통일하는 값이
+# caveman은 전 파인에 준다. 켠 파인이 아니라 team-lead가 이득을 회수하는 구조이고
+# (파인들의 보고가 전부 team-lead 입력이 된다), 출력 문체를 팀 전체에서 통일하는 값이
 # 토큰 고정비보다 크다는 사용자 결정이다. 비용·회수 실측은
 # docs/architect-review/6_caveman-ponytail-role-scoping.md 참조.
 #
@@ -102,24 +102,24 @@ caveman·ponytail의 SessionStart 훅이 조용히 실패하는 경로가 닫힌
 ### C5. `docs/guides/token-cost.md:205-210` 배분 근거 갱신
 
 `- **ponytail·caveman → 전 파인.** …` 항목을 두 항목으로 쪼갠다. 내용은 C2 주석과 같게 쓰고,
-"일부 파인만 켜면 lead 압축 효과가 샌다"는 문장은 caveman 항목에만 남긴다(ponytail에는 해당 없음).
+"일부 파인만 켜면 team-lead 압축 효과가 샌다"는 문장은 caveman 항목에만 남긴다(ponytail에는 해당 없음).
 198-199행 고정비 표는 그대로 둔다.
 
 ### C6. 역할 지침 한 줄씩 — ponytail이 빠진 자리 보완
 
 - `team/architect.md`의 `## 작업 방식`: `- 설계에 투기적 일반화·미리 만든 추상화를 넣지 않는다 (YAGNI)`
-- `team/reviewer.md`의 리뷰 항목: `- 불필요한 추상화·투기적 일반화도 지적 대상에 포함한다`
+- `team/code-reviewer.md`의 리뷰 항목: `- 불필요한 추상화·투기적 일반화도 지적 대상에 포함한다`
 
 researcher는 코드도 설계도 산출하지 않으므로 보완 문구를 넣지 않는다.
 
 ## 3. 검증
 
-`setup-team.sh` 재실행은 tmux 세션을 kill 후 재생성하므로 **팀 전체가 끊긴다.** lead 승인 후 실행한다.
+`setup-team.sh` 재실행은 tmux 세션을 kill 후 재생성하므로 **팀 전체가 끊긴다.** team-lead 승인 후 실행한다.
 
 재기동 뒤 파인별 첫 턴에 어떤 모드가 주입됐는지 트랜스크립트로 확인한다.
 
 ```bash
-for r in lead architect researcher developer reviewer; do
+for r in team-lead architect researcher developer code-reviewer; do
   f=$(ls -t ~/.claude/projects/-home-kang-ai-setup--team-$r/*.jsonl 2>/dev/null | head -1)
   printf '%-11s caveman=%s ponytail=%s\n' "$r" \
     "$(grep -c 'CAVEMAN MODE ACTIVE' "$f")" "$(grep -c 'PONYTAIL MODE ACTIVE' "$f")"

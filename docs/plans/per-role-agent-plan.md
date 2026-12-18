@@ -8,7 +8,7 @@
 
 ## 문서상 미완료·후속 확인
 
-- lead가 큐 메시지를 자동 수신하는 별도 시나리오는 원문에서 미재현으로 남아 있다.
+- team-lead가 큐 메시지를 자동 수신하는 별도 시나리오는 원문에서 미재현으로 남아 있다.
 - 보고 프로토콜 변경 이후 Codex 실세션 로그 검증은 후속 확인 항목으로 유지한다.
 - 원문의 ‘rtk·툴 로그 미지원 README 기재’ 항목은 옛 문서화 과제다. 툴 로깅은 이후 이식됐으며 현행 README의 [로그 확인](../../README.md#로그-확인)을 따른다. 기존 체크박스는 당시 기록으로 보존한다.
 
@@ -87,8 +87,8 @@ if [ -d "/tmp/team-busy" ]; then
 fi
 ```
 
-다른 Claude 파인이 이미 `/tmp/team-busy`를 만들어 두므로, **Codex reviewer는 리뷰 도중에도
-항상 유휴로 판정된다.** lead의 다음 지시가 큐에 쌓이지 않고 곧바로 꽂혀 진행 중인 리뷰를
+다른 Claude 파인이 이미 `/tmp/team-busy`를 만들어 두므로, **Codex code-reviewer는 리뷰 도중에도
+항상 유휴로 판정된다.** team-lead의 다음 지시가 큐에 쌓이지 않고 곧바로 꽂혀 진행 중인 리뷰를
 끊는다. 이것이 혼합 실행의 최대 차단 요인이다.
 
 ### 3. Codex 파인이 잃는 부가 기능
@@ -191,7 +191,7 @@ CODEX_MEMBER_REASONING_EFFORTS=(...)
 ```text
 1. rm -f /tmp/team-busy/{pane_id}
 2. /tmp/team-say/{pane_id} 마커가 있으면 소비하고 종료 (본 보고 있음)
-   없으면 lead에 자동 종료 신호를 say로 전송
+   없으면 team-lead에 자동 종료 신호를 say로 전송
 ```
 
 Claude 쪽 `hook_cmd`와 완전히 같은 로직이므로 `stop_hook_cmd_for_role()` 셸 함수
@@ -236,7 +236,7 @@ before they run." 프로젝트 로컬 `.codex/hooks.json`은 기본적으로 사
 
 - `MEMBER_AGENTS` 미선언 프로젝트가 이전과 동일하게 뜬다. (전원 claude / 전원 codex
   두 케이스 모두 기존 모델 배분과 일치함을 격리 테스트로 확인)
-- 혼합 배정(당시 기본값: architect·reviewer가 Codex)에서 `MEMBER_AGENTS`·역할별 모델·
+- 혼합 배정(당시 기본값: architect·code-reviewer가 Codex)에서 `MEMBER_AGENTS`·역할별 모델·
   추론 수준이 의도대로 해석됨을 회귀 테스트로 확인했다. 이후 기본 배정이 바뀌었지만
   해석 경로는 배정과 무관하므로 결과는 유효하다.
 - `MEMBER_NAMES` 길이를 프로젝트에서 바꿨는데 공급자 모델 배열 길이가 안 맞으면
@@ -257,7 +257,7 @@ before they run." 프로젝트 로컬 `.codex/hooks.json`은 기본적으로 사
       `/hooks` → `t`(trust all) → `esc` 자동 입력 시퀀스 추가로 해결
       (git 프로젝트 신뢰 프롬프트 "Do you trust the contents" 자동 처리도 함께 추가)
 - [x] 실제 tmux 파인에서 Codex `Stop` 훅이 트리거되는지 통합 테스트 —
-      격리된 2파인(lead+reviewer) 프로젝트로 `setup-team.sh --agent codex`를
+      격리된 2파인(team-lead+code-reviewer) 프로젝트로 `setup-team.sh --agent codex`를
       풀 실행하고, `say`로 실제 메시지를 보내 busy 마커 생성→Stop 훅 실행→
       마커 삭제까지 실측 확인. `Stop hook (blocked)` 오류 없음.
 - [ ] rtk·툴 로그 미지원을 README의 공급자 차이 표에 기재
@@ -269,7 +269,7 @@ before they run." 프로젝트 로컬 `.codex/hooks.json`은 기본적으로 사
       Codex 파인에서도 정상 동작 확인).
 - [x] 응답 완료 후 Stop 훅이 실행돼 busy 마커가 삭제된다 (`Stop hook (blocked)`
       오류 없이 조용히 성공).
-- [ ] lead가 실제로 큐잉된 메시지를 자동 전달받는 시나리오는 lead 파인이 사람 입력
+- [ ] team-lead가 실제로 큐잉된 메시지를 자동 전달받는 시나리오는 team-lead 파인이 사람 입력
       대기 상태였던 테스트 환경 특성상 별도로 재현하지 않았다 — 마커 생성·삭제
       메커니즘 자체가 Claude와 동일하게 검증됐으므로 파생 동작으로 간주.
 
@@ -302,8 +302,8 @@ bash -n bin/say
 
 혼합 실행의 실패 모드가 전부 여기에 몰려 있다.
 
-1. Codex reviewer에 긴 작업을 지시한다.
-2. 작업 중 lead에서 두 번째 `say`를 보낸다.
+1. Codex code-reviewer에 긴 작업을 지시한다.
+2. 작업 중 team-lead에서 두 번째 `say`를 보낸다.
 3. 큐 파일에 쌓이고 즉시 전달되지 **않는지** 확인한다.
 4. 리뷰 종료 후 자동 전달되는지 확인한다.
 5. `SAY_NOWAIT=1`이 큐를 무시하고 즉시 꽂는지 확인한다.
@@ -312,9 +312,9 @@ bash -n bin/say
 ### 혼합 팀 통합 테스트
 
 - Claude 5 + Codex 1 혼합 6파인 기동
-- developer → reviewer 리뷰 요청 경로
-- reviewer → lead 본 보고
-- reviewer 미보고 종료 시 자동 신호
+- developer → code-reviewer 리뷰 요청 경로
+- code-reviewer → team-lead 본 보고
+- code-reviewer 미보고 종료 시 자동 신호
 - 전원 Claude 팀 회귀
 - 전원 Codex 팀 회귀
 
@@ -370,7 +370,7 @@ of this directory?")도 이전엔 자동 처리가 없어 같은 자리에서 �
 보고 마커(`/tmp/team-say/{state_key}`)는 수신자를 구분하지 않는 **"이번 턴에
 보고했나" 1비트**다. Stop 훅이 이 마커를 보고 종료 신호를 보낼지 정하므로,
 턴마다 초기화되어야 한다. 그러지 않으면 한 턴에 두 번 보고했을 때(`say architect`
-+ `say lead`) Stop 훅이 한 번만 소비하고 나머지 상태가 다음 턴으로 넘어가,
++ `say team-lead`) Stop 훅이 한 번만 소비하고 나머지 상태가 다음 턴으로 넘어가,
 보고를 하고도 "미보고" 신호가 나간다. 실측으로 확인한 오탐이다
 ([pane-messaging.md](../guides/pane-messaging.md) 10단계).
 
@@ -408,7 +408,7 @@ Codex는 `AGENTS.md`를 읽는다. **두 파일을 함께 갱신하지 않으면
       두 케이스 모두 격리 테스트로 회귀 없음 확인).
 - [x] Codex 파인에서 지원되지 않는 기능(rtk, 툴 로그)이 README에 명시된다
       ("Codex 실행 모드" 절 참고).
-- [ ] 큐 동작 테스트 6항목 중 lead 자동 전달 재현은 별도 실행 안 함(§3단계 완료
+- [ ] 큐 동작 테스트 6항목 중 team-lead 자동 전달 재현은 별도 실행 안 함(§3단계 완료
       조건 참조) — 나머지는 통과.
 
 ## 후속 작업 기록

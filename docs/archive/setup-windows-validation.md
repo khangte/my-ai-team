@@ -35,8 +35,8 @@
 | 기존 환경 의존성 확인 | 프로젝트 `실제 프로젝트 [1]`에서 `install/wsl.sh`가 설치된 도구를 재설치 없이 확인 (claude, rtk, bun, codex, 혼합 팀) | `actual-setup.log` |
 | 임시 HOME 신규 설치 | 빈 HOME에서 claude(npm)·codex(npm)·rtk·bun 설치. 모두 임시 HOME 아래 경로로 선택됨(호스트 도구 아님) | `fresh-install.log` |
 | CLI 모델 응답 | Windows PowerShell → WSL에서 Claude `-p`(모델 `claude-opus-5-5`)가 정확히 `WINDOWS_CLAUDE_OK`, Codex `exec`(모델 `gpt-6.1-sol`)가 정확히 `WINDOWS_CODEX_OK`를 반환, 둘 다 종료 코드 0, 요청하지 않은 도구 사용·파일 변경 없음 | 테스트 루트의 `claude-response.json`, `codex-response.txt` |
-| 키 수정 후 전체 재기동 | 기본 4파인 팀을 Windows에서 다시 기동해 종료 코드 0. 경고 0건이고 `lead: superpowers:finishing-a-development-branch`, `architect: superpowers:writing-plans`가 링크됨(`SKILL.md` 확인). 수정 전 경고 로그는 `team-start-before-skill-fix.log`로 보존 | `team-start.log`, `pane-status.txt` |
-| 4파인 팀 기동 | 한글·공백·`[1]` 경로에서 `setup-team.sh` 실행, lead·architect·reviewer(Claude)와 developer(Codex) 4파인 기동, 두 공급자 로그인 확인 | `team-start.log`, `pane-status.txt`, `pane-*.txt` |
+| 키 수정 후 전체 재기동 | 기본 4파인 팀을 Windows에서 다시 기동해 종료 코드 0. 경고 0건이고 `team-lead: superpowers:finishing-a-development-branch`, `architect: superpowers:writing-plans`가 링크됨(`SKILL.md` 확인). 수정 전 경고 로그는 `team-start-before-skill-fix.log`로 보존 | `team-start.log`, `pane-status.txt` |
+| 4파인 팀 기동 | 한글·공백·`[1]` 경로에서 `setup-team.sh` 실행, team-lead·architect·code-reviewer(Claude)와 developer(Codex) 4파인 기동, 두 공급자 로그인 확인 | `team-start.log`, `pane-status.txt`, `pane-*.txt` |
 
 ## 검증하지 못한 항목
 

@@ -66,7 +66,7 @@
 - `bin/say`의 대상 해석, 큐, 유휴 대기와 전송 검증
 - `/tmp/team-busy`, `/tmp/team-say` 마커 규약
 - 역할별 런타임 디렉터리 `.team/{역할}`
-- lead 중심 보고 경로
+- team-lead 중심 보고 경로
 
 ## Claude와 Codex 설정 대응
 
@@ -177,7 +177,7 @@ Codex 배분표까지 같은 위치에 추가하면 역할 정책을 바꾸는 �
 
 ```bash
 SESSION="team1"
-declare -a MEMBER_NAMES=("lead" "architect" "researcher" "designer" "developer" "reviewer")
+declare -a MEMBER_NAMES=("team-lead" "architect" "researcher" "designer" "developer" "code-reviewer")
 ```
 
 ### 공급자별 역할 설정
@@ -195,7 +195,7 @@ declare -a MEMBER_REASONING_EFFORTS=("medium" "high" "medium" "high" "high" "hig
 declare -A CODEX_SKILL_SETS=(
     [architect]="..."
     [developer]="..."
-    [reviewer]="..."
+    [code-reviewer]="..."
 )
 ```
 
@@ -290,7 +290,7 @@ Codex 파인은 `.team/{역할}`을 cwd로 사용한다. 해당 디렉터리에 
 
 1. `team/{역할}.md` 원문
 2. 실제 프로젝트 루트 안내
-3. lead에만 동적으로 생성되는 팀원 배분 표
+3. team-lead에만 동적으로 생성되는 팀원 배분 표
 4. Codex 파인 간에는 네이티브 서브에이전트 메시징 대신 `say`를 사용한다는 규칙
 
 루트 `AGENTS.md`는 공통 규칙을, 역할 디렉터리의 `AGENTS.md`는 역할 규칙을 담당하므로
@@ -324,7 +324,7 @@ busy 마커와 종료 신호 구조를 유지한다.
 
 - busy 마커 생성: **훅이 아니라 `bin/say`가 전달 직후 켠다.** Codex에는 턴 시작에
   대응하는 훅이 없어, 공급자 중립 지점으로 옮겼다(`per-role-agent-plan.md` §A).
-- `Stop`: busy 마커 제거, 보고 마커 소비, 본 보고가 없으면 lead에 자동 종료 신호 전송
+- `Stop`: busy 마커 제거, 보고 마커 소비, 본 보고가 없으면 team-lead에 자동 종료 신호 전송
 - `SessionStart`: stale busy 마커 제거
 - `UserPromptSubmit`: 역할별 JSONL 로그 기록 + 보고 마커 초기화
 - `PreToolUse`: 역할별 JSONL 로그 기록
@@ -394,7 +394,7 @@ Codex 인증 상태도 `/home/user` 볼륨에 보존되므로 기존 볼륨 이�
 - 기존 인자 없는 `setup-team.sh`가 이전과 동일하게 Claude 팀을 띄운다.
 - `--agent codex`로 동일한 역할 수의 Codex 파인이 뜬다.
 - 각 Codex 파인이 프로젝트 루트와 자기 역할을 정확히 설명한다.
-- 한 Codex 파인에서 `say lead "..."` 메시지를 전달할 수 있다.
+- 한 Codex 파인에서 `say team-lead "..."` 메시지를 전달할 수 있다.
 
 ### 2단계 — 훅과 관측성 동등성
 
@@ -421,7 +421,7 @@ Codex 훅 payload는 Claude와 필드가 같다(`session_id`, `hook_event_name`,
       단 마커가 턴 경계에서 초기화되어야 성립한다 — 초기화 누락으로 보고를 하고도
       신호가 나가던 오탐을 실측·수정했다([pane-messaging.md](../guides/pane-messaging.md) 10단계).
       Codex도 `UserPromptSubmit`에서 비운다(0.161.0 확인).
-- [x] 본 보고 없이 종료하면 lead가 자동 신호를 받는다.
+- [x] 본 보고 없이 종료하면 team-lead가 자동 신호를 받는다.
 - [ ] 프롬프트와 툴 로그에 시크릿 본문이 그대로 기록되지 않는다 —
       Codex 로깅은 구현됐으나 시크릿 마스킹 실측은 아직 없다.
 
@@ -486,9 +486,9 @@ bash -n install/docker.sh
 
 - Claude 6개 파인 기동과 역할 확인
 - Codex 6개 파인 기동과 역할 확인
-- developer → lead 본 보고
+- developer → team-lead 본 보고
 - designer 작업 중 메시지 큐잉 후 전달
-- reviewer 미보고 종료 시 Stop 신호
+- code-reviewer 미보고 종료 시 Stop 신호
 - 파인 재시작 후 stale busy 마커 제거
 - 세션 종료 후 백그라운드 큐 워처 잔류 여부 확인
 
@@ -515,7 +515,7 @@ Codex는 신뢰되지 않은 프로젝트의 `.codex` 설정과 훅을 읽지 �
 ### 동일 워킹트리 충돌
 
 Codex 네이티브 서브에이전트든 tmux 파인이든 여러 작업자가 같은 파일을 수정하면 충돌할 수 있다.
-현재 lead의 배분 규칙과 reviewer 흐름을 유지하고, Codex를 추가한다는 이유로 동시 수정 범위를
+현재 team-lead의 배분 규칙과 code-reviewer 흐름을 유지하고, Codex를 추가한다는 이유로 동시 수정 범위를
 넓히지 않는다.
 
 ### 플러그인 기능 차이
@@ -533,7 +533,7 @@ Codex 훅 이벤트의 필드가 Claude와 다르면 로그가 조용히 비거�
 
 Codex는 프로젝트의 `.codex/agents/*.toml`에 `name`, `description`,
 `developer_instructions`, 모델과 sandbox를 정의하는 커스텀 에이전트를 지원한다. 장기적으로는
-lead 한 세션이 architect·researcher·designer·developer·reviewer를 서브에이전트로 생성하는
+team-lead 한 세션이 architect·researcher·designer·developer·code-reviewer를 서브에이전트로 생성하는
 모드를 추가할 수 있다.
 
 이 모드는 파인별 독립 TUI, 장기 세션, `say` 큐를 사용하는 현재 하네스와 관찰·통신 방식이

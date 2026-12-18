@@ -46,26 +46,30 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 ## 팀 구성
 
+![팀 구조](docs/diagrams/team-structure.png)
+
 기본 팀 6인
 
 | 역할 | 한글 표시 이름 | 담당 |
 | --- | --- | --- |
-| lead | 팀장 | 작업 배분·결과 수합·사용자 대화·git 커밋 |
+| team-lead | 팀장 | 작업 배분·결과 수합·사용자 대화·git 커밋 |
 | architect | 기획 | 스펙·설계·구현 계획, 기술 조사, 완료조건 판정·설계 이탈 승인 |
-| uiux | UI/UX | UX·레퍼런스 조사, UI/UX 명세, 구현 화면 검수 |
-| frontend | 프론트엔드 | 프론트엔드 구현·API 연동·반응형·브라우저 검증 |
-| backend | 백엔드 | 백엔드 구현·API·DB·테스트·빌드 |
-| reviewer | 리뷰어 | 코드 리뷰·QA·커버리지 판정 |
+| uiux-designer | UI/UX | UX·레퍼런스 조사, UI/UX 명세, 구현 화면 검수 |
+| frontend-developer | 프론트엔드 | 프론트엔드 구현·API 연동·반응형·브라우저 검증 |
+| backend-developer | 백엔드 | 백엔드 구현·API·DB·테스트·빌드 |
+| code-reviewer | 리뷰어 | 코드 리뷰·QA·커버리지 판정 |
 
-- 작업 흐름: (architect 계획) → uiux 명세 → frontend 구현 → uiux 화면 검수 → reviewer 리뷰 → lead 커밋
-- UI/UX 설계가 필요 없으면 `team/members.conf`에서 uiux 제외
+- 작업 흐름: (architect 계획) → uiux-designer 명세 → frontend-developer 구현 → uiux-designer 화면 검수 → code-reviewer 리뷰 → team-lead 커밋
+- UI/UX 설계가 필요 없으면 `team/members.conf`에서 uiux-designer 제외
 - 사용자 대화·커밋은 0번 파인(첫 행 역할)만 한다. 나머지 파인은 PATH 앞의 `bin/guard/git`이 `commit`·`merge`·`rebase`·`cherry-pick`·`revert`·`am`·`pull`·`commit-tree`를 막는다
 
 ### 프로젝트별 설정
 
+기존 프로젝트에서 자체 `team/members.conf`, 역할 파일, 스킬 배분표를 쓰는 경우 위 표의 역할 ID에 맞춰 이름을 바꾼 뒤 팀을 다시 설정합니다. `team-lead`는 첫 행에 둡니다.
+
 - 대상 프로젝트에 `team/members.conf`가 있으면 저장소 기본값 대신 그 파일만 사용
 - 저장소의 [team/members.conf](team/members.conf)를 복사해 수정
-- 역할 줄을 추가·삭제해 팀원 구성 조정 (예: 작은 수정은 lead·backend·reviewer 3인)
+- 역할 줄을 추가·삭제해 팀원 구성 조정 (예: 작은 수정은 team-lead·backend-developer·code-reviewer 3인)
 - 작업 유형별 예시(작은 수정·읽기 전용 조사·설계·리뷰)와 선택 기준: [팀 구성 선택](docs/guides/team-composition.md)
 - 파싱 로직은 `lib/setup-common.sh`에 있어 로직 변경 시 재복사 불필요
 
@@ -74,12 +78,12 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 # tmux 세션 이름
 SESSION=team1
 # 팀원 정의
-lead|claude-sonnet-5-5|medium
+team-lead|claude-sonnet-5-5|medium
 architect|claude-sonnet-5-5|high
-uiux|gpt-6.1-terra|medium
-frontend|gpt-6.1-terra|medium
-backend|claude-sonnet-5-5|medium
-reviewer|gpt-6.1-sol|medium
+uiux-designer|gpt-6.1-terra|medium
+frontend-developer|gpt-6.1-terra|medium
+backend-developer|claude-sonnet-5-5|medium
+code-reviewer|gpt-6.1-sol|medium
 ```
 
 - 형식: `role|model|effort`, 줄 순서 = 패널 배치 순서
@@ -105,18 +109,17 @@ reviewer|gpt-6.1-sol|medium
 
 ### 서브에이전트
 
-파인으로 상주할 필요 없는 짧은 작업은 Claude Code 서브에이전트로 처리합니다. 정의는 `.claude/agents/`에 있고, 팀에 Claude 역할이 있으면 setup이 대상 프로젝트의 `.claude/agents/`로 복사합니다. 프로젝트에 같은 이름의 파일이 있으면 덮어쓰지 않습니다(`.codex/agents/`도 팀에 Codex 역할이 있으면 같은 방식으로 복사).
+파인으로 상주할 필요 없는 작업은 서브에이전트에 맡깁니다. setup은 팀에 있는 공급자에 맞춰 `.claude/agents/`와 `.codex/agents/`의 정의를 대상 프로젝트로 복사합니다. 프로젝트에서 직접 만들거나 수정한 정의는 보존합니다.
 
 | 에이전트 | 모델 | 역할 |
 | --- | --- | --- |
-| `researcher` | sonnet | 코드·git 이력·웹·공식 문서·논문을 읽기 전용으로 조사해 출처와 함께 보고 |
-| `test-runner` | haiku | 테스트·빌드·린트 실행 후 종료 코드와 실패 항목만 보고 |
-| `test-writer` | haiku | 호출자가 정한 케이스 표와 기준 테스트로 반복 테스트를 채우고 실행 결과를 보고 |
-| `browser-checker` | sonnet | frontend의 화면 동작·접근성 검증과 스크린샷 수집 |
-| `visual-reviewer` | gpt-6.1-terra | (Codex) uiux가 호출. frontend 증거를 명세와 대조하고 빠진 항목만 브라우저에서 확인 |
+| `researcher` | sonnet (Claude), gpt-6.1-terra (Codex) | 코드·git 이력·웹·공식 문서·논문을 조사하고 같은 형식으로 출처와 미확인 항목을 보고. architect와 doc-verifier는 현재 파인의 정의를 직접 호출 |
+| `test-engineer` | haiku | 테스트·빌드·린트·타입 검사 실행, 또는 호출자가 정한 케이스 표와 기준 테스트로 반복 테스트를 작성하고 실행 결과를 보고 |
+| `web-qa` | sonnet | frontend-developer의 화면 동작·접근성 검증과 스크린샷 수집 |
+| `design-qa` | gpt-6.1-terra | (Codex) uiux-designer가 호출. frontend-developer 증거를 명세와 대조하고 빠진 항목만 브라우저에서 확인 |
 
-- `.claude/agents/`의 정의는 Claude 파인이 `Agent` 도구로, `.codex/agents/`의 정의(`*.toml`)는 Codex 파인이 서브에이전트 요청으로 호출합니다. 서로의 정의는 쓸 수 없어, 필요하면 `say lead`로 요청합니다.
-- 단순 코드 탐색은 `caveman:cavecrew-investigator`(lead·writer 한정)를 씁니다.
+- `.claude/agents/`의 정의는 Claude 파인이 `Agent` 도구로, `.codex/agents/`의 정의(`*.toml`)는 Codex 파인이 서브에이전트 요청으로 호출합니다. 서로의 정의는 쓸 수 없어, 필요하면 `say team-lead`로 요청합니다.
+- 단순 코드 탐색은 `caveman:cavecrew-investigator`(team-lead·tech-writer 한정)를 씁니다.
 
 ## 운영
 
@@ -151,9 +154,9 @@ tmux kill-session -t team1                    # 종료
 ### 패널 간 메시지
 
 ```bash
-say lead "[backend] Implementation complete."
-say :0.0 "[backend] Tests passed."
-SAY_NOWAIT=1 say backend "Stop the current task."   # 작업 중단
+say team-lead "[backend-developer] Implementation complete."
+say :0.0 "[backend-developer] Tests passed."
+SAY_NOWAIT=1 say backend-developer "Stop the current task."   # 작업 중단
 ./bin/say team1:0.0 "..."                          # 팀 밖 셸에서
 ```
 
@@ -179,7 +182,7 @@ ai-setup/
 ├── install/             # 환경별 의존성 설치 (wsl·mac·docker)
 ├── team/                # 기본 팀 구성·역할 지침·스킬 배분표 (roles/: 역할 지침, common/: 대상 프로젝트 루트에 병합되는 파일)
 ├── .claude/agents/      # Claude 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
-├── .codex/agents/       # Codex 서브에이전트 정의 (visual-reviewer.toml)
+├── .codex/agents/       # Codex 서브에이전트 정의 (design-qa.toml, researcher.toml)
 ├── CLAUDE.md·AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md를 가리키는 한 줄)
 ├── Dockerfile
 ├── tests/

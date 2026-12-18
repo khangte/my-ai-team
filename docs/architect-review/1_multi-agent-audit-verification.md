@@ -9,7 +9,7 @@
 
 - 대상: `/tmp/claude-1000/-home-kang-ai-setup--team-researcher/b6634db0-.../scratchpad/multi-agent-audit.md`
 - 검증 데이터
-  - 훅 로그: `/home/kang/projects/docs-mcp/.claude-logs/{architect,designer,developer,lead,reviewer}.jsonl`
+  - 훅 로그: `/home/kang/projects/docs-mcp/.claude-logs/{architect,designer,developer,team-lead,code-reviewer}.jsonl`
   - 실제 토큰 사용량: `~/.claude/projects/-home-kang-projects-docs-mcp--team-*/*.jsonl` (`message.usage`)
 - 판정 요약: **주장 4건 중 1건 부분 확인, 2건 과장, 1건 틀림. 전체 결론(20~30% 낭비)은 근거 없음.**
 
@@ -25,7 +25,7 @@
 | 총 출력 토큰      | 10.8M                                                               |
 | 툴 결과 원문 총량 | 약 3.34M 토큰                                                       |
 
-역할별 입력: developer 1,151.2M / lead 375.4M / architect 250.2M / reviewer 214.9M
+역할별 입력: developer 1,151.2M / team-lead 375.4M / architect 250.2M / code-reviewer 214.9M
 
 **핵심: 툴이 만들어낸 고유 텍스트는 3.34M 토큰인데 청구된 입력은 1,991.7M — 약 600배 증폭.**
 컨텍스트에 한 번 들어간 바이트는 그 세션의 남은 모든 턴에서 재청구된다. 따라서 비용을 지배하는 것은
@@ -34,9 +34,9 @@
 
 ---
 
-## 주장 1 — "lead의 say 위임 261회, 연속 141회 왕복" → 부분 확인 + 핵심 오독
+## 주장 1 — "team-lead의 say 위임 261회, 연속 141회 왕복" → 부분 확인 + 핵심 오독
 
-**확인된 부분:** lead의 say 호출 258회 (파싱 기준 차이로 ±3). 근사치는 맞다.
+**확인된 부분:** team-lead의 say 호출 258회 (파싱 기준 차이로 ±3). 근사치는 맞다.
 
 **틀린 부분 1 — "252회(96%)가 architect에게 위임":**
 
@@ -44,7 +44,7 @@
 | ---------------------------- | --------- |
 | `:0.1` architect             | 113 (44%) |
 | `:0.2` developer             | 79 (31%)  |
-| `:0.3` reviewer              | 52 (20%)  |
+| `:0.3` code-reviewer              | 52 (20%)  |
 | 기타(이름 지목, `--help` 등) | 14        |
 
 researcher가 `:0.x` 패턴 전체를 architect로 오독했다. "96%가 architect"는 사실이 아니고,
@@ -56,12 +56,12 @@ researcher의 정의는 "로그 5줄 이내 간격"인데, 그 사이에 Read·B
 
 | 역할      | 연속 say |
 | --------- | -------- |
-| lead      | 7        |
+| team-lead      | 7        |
 | architect | 28       |
 | developer | 2        |
-| reviewer  | 9        |
+| code-reviewer  | 9        |
 
-lead 기준 141 → **7**. 20배 과장.
+team-lead 기준 141 → **7**. 20배 과장.
 
 **토큰 영향:** 팀 전체 say 페이로드 총합 374,438자 ≈ 94K 토큰. 총 입력 1,991.7M의 **0.005%**.
 say 왕복은 토큰 관점에서 사실상 무료다. (지연시간 관점의 비판은 별개이나, 보고서는 이를 토큰 낭비로 분류했다.)
@@ -81,17 +81,17 @@ say 왕복은 토큰 관점에서 사실상 무료다. (지연시간 관점의 �
 | --------- | ------- | ------------ | ---------- |
 | developer | 635     | 191          | 77,841     |
 | architect | 246     | 29           | 3,752      |
-| reviewer  | 298     | 27           | 5,437      |
-| lead      | 128     | 11           | 984        |
+| code-reviewer  | 298     | 27           | 5,437      |
+| team-lead      | 128     | 11           | 984        |
 
 **증폭 반영 비용** (중복 Read가 삽입된 시점 이후 남은 턴 수까지 곱한 값):
 
 | 역할      | 중복 Read 증폭 비용 | 역할 총 입력 | 비중      |
 | --------- | ------------------- | ------------ | --------- |
 | developer | 118.9M              | 1,151.2M     | **10.3%** |
-| reviewer  | 3.4M                | 214.9M       | 1.6%      |
+| code-reviewer  | 3.4M                | 214.9M       | 1.6%      |
 | architect | 2.9M                | 250.2M       | 1.1%      |
-| lead      | 1.7M                | 375.4M       | 0.5%      |
+| team-lead      | 1.7M                | 375.4M       | 0.5%      |
 | **합계**  | **126.9M**          | **1,991.7M** | **6.4%**  |
 
 **판정:** "44회"는 틀렸고 "10개 세션 분산"을 놓쳤지만, **중복 Read가 실재하는 최대 단일 낭비**라는
@@ -123,8 +123,8 @@ say 왕복은 토큰 관점에서 사실상 무료다. (지연시간 관점의 �
 | --------- | ---- | ---------------------- | ------------------- |
 | architect | 246  | 75                     | 79                  |
 | developer | 635  | 122                    | 261                 |
-| reviewer  | 298  | 131                    | 97                  |
-| lead      | 128  | 25                     | 23                  |
+| code-reviewer  | 298  | 131                    | 97                  |
+| team-lead      | 128  | 25                     | 23                  |
 
 architect의 "155개 순차"는 실제로 절반이 병렬이다.
 
@@ -202,21 +202,21 @@ say 왕복 전체(94K 토큰)는 이 표의 어느 한 줄에도 못 미친다.
 
 | 역할      | Read      | offset/limit 사용 |
 | --------- | --------- | ----------------- |
-| lead      | 128       | 0                 |
+| team-lead      | 128       | 0                 |
 | architect | 246       | 0                 |
 | developer | 635       | 0                 |
-| reviewer  | 298       | 0                 |
+| code-reviewer  | 298       | 0                 |
 | **합계**  | **1,307** | **0**             |
 
 704줄(`document_search_service.py`), 1,363줄(`test_document_search_service.py`) 파일을 전부 통째로 읽었다.
 Read 결과는 툴 결과 총량의 **58.3%** (7.8M자 / 1,310회 / 평균 5,945자)로 단일 최대 항목이다.
 
-### D. lead가 위임 노드가 아니라 실행 노드로 동작
+### D. team-lead가 위임 노드가 아니라 실행 노드로 동작
 
-lead의 Bash 982회 내역: `git add` 109, `git status` 83, `git diff` 53, `git commit` 37, `grep -n` 43.
-say 258회보다 직접 git·grep 작업이 많다. lead 입력이 375.4M로 architect(250.2M)를 넘는 이유다.
+team-lead의 Bash 982회 내역: `git add` 109, `git status` 83, `git diff` 53, `git commit` 37, `grep -n` 43.
+say 258회보다 직접 git·grep 작업이 많다. team-lead 입력이 375.4M로 architect(250.2M)를 넘는 이유다.
 
-### E. lead의 tmux 폴링 — CLAUDE.md 규칙 위반
+### E. team-lead의 tmux 폴링 — CLAUDE.md 규칙 위반
 
 - `tmux capture-pane` 109회: 다른 파인 화면을 긁어 유휴 판정. 훅 기반 busy 마커가 이미 있는데도 폴링.
 - `tmux send-keys` 24회: CLAUDE.md가 **명시적으로 금지**한 방식("Enter 인자 누락 시 메시지가 입력창에 남는다").
@@ -270,7 +270,7 @@ cache_create 단가는 cache_read의 12.5배(1.25x vs 0.1x)이므로, 세션 재
 | P1   | 세션 컨텍스트를 200k에서 자동 압축 — `CLAUDE_CODE_DISABLE_1M_CONTEXT=1`. 수동 개입이 필요하면 `/clear`가 아니라 자연 경계에서 `/compact` | 최대 32.6%                                        |
 | P2   | 상수 오버헤드 축소 — 룰 체인 19.0KB 다이어트 + `disableBundledSkills` + 미사용 플러그인 정리                                             | 최대 9.2% (룰 1KB당 0.24%)                        |
 | P3   | 같은 세션에서 이미 읽은 파일 재Read 금지 + 300줄 초과 파일은 offset/limit 사용                                                           | 6.4%                                              |
-| P4   | lead의 직접 git·grep 실행과 tmux 폴링 제거, 훅 busy 마커로 대체                                                                          | 소폭 + 규칙 정합성                                |
+| P4   | team-lead의 직접 git·grep 실행과 tmux 폴링 제거, 훅 busy 마커로 대체                                                                          | 소폭 + 규칙 정합성                                |
 | —    | `/clear` 주기적 강제                                                                                                                     | **역효과.** 세션당 cache_create 27.5k를 새로 산다 |
 | —    | say 배치화 / Read 병렬화                                                                                                                 | **토큰 절감 없음.** 지연시간 개선용으로만 검토    |
 

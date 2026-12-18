@@ -46,7 +46,7 @@
 ```bash
 ./setup-team.sh <프로젝트경로>   # 또는 기존 방식대로 파인 기동
 python3 -m json.tool < .team/_runtime/developer.settings.json   # JSON 유효성
-grep -o 'CLAUDE_CODE_DISABLE_1M_CONTEXT[^,]*' .team/_runtime/lead.settings.json
+grep -o 'CLAUDE_CODE_DISABLE_1M_CONTEXT[^,]*' .team/_runtime/team-lead.settings.json
 ```
 
 파인 기동 시 "auto-compaction isn't holding the session to 200K" 경고가 뜨지 않으면 정상이다.
@@ -59,7 +59,7 @@ T1이 자동으로 눌러 주므로 규칙은 "하지 말 것" 한 줄이면 된
 시스템 프롬프트·룰 체인·스킬 목록을 통째로 `cache_create`로 되돌린다 — 실측 세션당 중앙값 27,547 토큰,
 cache_read 대비 12.5배 단가다.
 
-**파일:** `team/lead.md` — `## 하지 말 것` 절
+**파일:** `team/team-lead.md` — `## 하지 말 것` 절
 
 **변경:** 다음 항목 두 개를 추가한다.
 
@@ -124,7 +124,7 @@ T3을 폐기한다 — architect 역할 지침이 그 스킬을 전제로 쓰여
 
 ## T5 (P3) — 세션 내 재Read 금지 + 큰 파일은 offset/limit
 
-6.4%. 세션 내 중복 Read가 developer 191회(중복 77,841줄), reviewer 27회, architect 29회, lead 11회.
+6.4%. 세션 내 중복 Read가 developer 191회(중복 77,841줄), code-reviewer 27회, architect 29회, team-lead 11회.
 증폭까지 반영하면 developer 역할 입력의 10.3%다. 그리고 Read 1,307회 중 `offset`/`limit` 사용은 **0회**로,
 704줄·1,363줄짜리 파일을 매번 통째로 읽었다.
 
@@ -148,15 +148,15 @@ T3을 폐기한다 — architect 역할 지침이 그 스킬을 전제로 쓰여
 
 ---
 
-## T6 (P4) — lead의 화면 폴링·금지 통신 차단
+## T6 (P4) — team-lead의 화면 폴링·금지 통신 차단
 
-토큰 절감은 작지만 규칙 정합성 문제다. `lead.md`에 이미 "주기적으로 폴링하지 않는다"가 있는데도
+토큰 절감은 작지만 규칙 정합성 문제다. `team-lead.md`에 이미 "주기적으로 폴링하지 않는다"가 있는데도
 `tmux capture-pane` 109회, `tmux send-keys` 24회(CLAUDE.md가 명시적으로 금지), `SendMessage` 2회가 나왔다.
 **규칙 문구를 더 넣는 것으로는 해결되지 않는다 — 구조로 막는다.**
 
-**파일:** `setup-team.sh` — `start_claude_in_pane()`의 lead 분기(`lead_settings_json`)
+**파일:** `setup-team.sh` — `start_claude_in_pane()`의 team-lead 분기(`lead_settings_json`)
 
-**변경:** lead 파인 설정에만 deny 규칙을 넣는다.
+**변경:** team-lead 파인 설정에만 deny 규칙을 넣는다.
 
 ```bash
     local lead_deny_json="\"permissions\":{\"deny\":[\"Bash(tmux send-keys:*)\"]},"
@@ -168,11 +168,11 @@ T3을 폐기한다 — architect 역할 지침이 그 스킬을 전제로 쓰여
 차단하는지 확인한다 — 차단되지 않으면 이 방식을 폐기하고, `pretooluse_json`에 `tmux send-keys`를 만나면
 비영(non-zero)으로 종료하는 훅을 추가하는 쪽으로 전환한다(`bin/log-hook`과 같은 자리에 붙인다).
 
-**추가 문구 1건 (`team/lead.md`의 `## 하지 말 것`):**
+**추가 문구 1건 (`team/team-lead.md`의 `## 하지 말 것`):**
 
 ```markdown
 - `git diff`·`grep`으로 코드 내용을 직접 읽기 — 커밋(스테이징·메시지 작성·main 반영)은 예외로 직접 하지만,
-  변경 내용의 판단은 reviewer·architect의 보고로 받는다. 실측에서 lead의 입력이 architect를 넘어선 원인이다
+  변경 내용의 판단은 code-reviewer·architect의 보고로 받는다. 실측에서 team-lead의 입력이 architect를 넘어선 원인이다
 ```
 
 ---
@@ -196,7 +196,7 @@ T3을 폐기한다 — architect 역할 지침이 그 스킬을 전제로 쓰여
 
 **확인할 때 같이 전할 사실:** 이 변경은 파인 설정(`--settings`)에만 적용되므로 사용자의 개인 Claude Code
 세션에는 영향이 없다. 파인에서만 빠지고 평소 쓰던 세션에서는 그대로 동작한다. 역할별로 갈라도 된다
-(예: developer·reviewer만 유지, lead·architect는 제외).
+(예: developer·code-reviewer만 유지, team-lead·architect는 제외).
 
 ---
 

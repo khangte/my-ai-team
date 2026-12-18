@@ -42,7 +42,7 @@
 게다가 파인 시스템 프롬프트에는 `Do not call the AgentTool unless the user requested it`이 박혀 있다.
 
 "Immediate Agent Usage"(복잡한 기능 → planner, 코드 작성 후 → code-reviewer)와
-"Parallel Task Execution"은 **멀티 파인 팀 구조 자체와 중복**이다. 그 배분은 lead가 `say`로 한다.
+"Parallel Task Execution"은 **멀티 파인 팀 구조 자체와 중복**이다. 그 배분은 team-lead가 `say`로 한다.
 파인이 서브에이전트를 또 띄우면 팀을 이중으로 돌리는 셈이 된다.
 
 **파인 밖 영향:** `~/.claude/agents/` 파일 60여 개는 그대로 남는다. 지워지는 것은 "이런 에이전트가 있으니
@@ -98,7 +98,7 @@
 | -------------------- | -------------------------------------- | ---------------------------------------------------------------------------------- |
 | 1. Plan First        | "planner 에이전트로 계획 수립"         | 에이전트 없음(A-1). 계획은 architect가 `superpowers:writing-plans`로 세운다        |
 | 2. TDD Approach      | "tdd-guide 에이전트" + testing.md 참조 | 에이전트 없음. developer가 `superpowers:test-driven-development`를 실제로 로드한다 |
-| 3. Code Review       | "code-reviewer 에이전트"               | 에이전트 없음. reviewer 파인이 그 역할이다                                         |
+| 3. Code Review       | "code-reviewer 에이전트"               | 에이전트 없음. code-reviewer 파인이 그 역할이다                                         |
 | 4. Commit & Push     | 커밋 형식                              | `git-workflow.md`와 그대로 중복                                                    |
 | 5. Pre-Review Checks | CI 통과·충돌 해소                      | `code-review.md`의 `## When to Review`와 중복                                      |
 
@@ -122,7 +122,7 @@ Context7 → Exa를 **필수**로 돌리라고 못 박혀 있는데, 매 구현�
 | `## Review Workflow`              | 227B | "git diff → 보안 체크 → 품질 체크 → 테스트 → 커버리지 → 에이전트" 6단계. 앞 다섯은 같은 파일의 체크리스트 절과 중복, 마지막은 죽은 에이전트                                        |
 
 **유지:** `## When to Review`, `## Review Checklist`, `## Security Review Triggers`,
-`## Review Severity Levels`, `## Approval Criteria`. reviewer가 CRITICAL/HIGH 판정과 승인 기준을 실제로 쓴다.
+`## Review Severity Levels`, `## Approval Criteria`. code-reviewer가 CRITICAL/HIGH 판정과 승인 기준을 실제로 쓴다.
 
 ### B-3. `testing.md`의 절 3개 — 491B (~0.12%)
 
@@ -132,7 +132,7 @@ Context7 → Exa를 **필수**로 돌리라고 못 박혀 있는데, 매 구현�
 | `## Troubleshooting Test Failures` | 172B | 1번 항목이 "tdd-guide 에이전트 사용"이다(불가). 나머지는 `superpowers:systematic-debugging`이 대체                  |
 | `## Agent Support`                 | 98B  | tdd-guide 안내                                                                                                      |
 
-**유지:** `## Minimum Test Coverage: 80%`(reviewer의 판정 기준), `## Test Structure (AAA Pattern)`과 테스트 네이밍
+**유지:** `## Minimum Test Coverage: 80%`(code-reviewer의 판정 기준), `## Test Structure (AAA Pattern)`과 테스트 네이밍
 (실제 코드 컨벤션이라 상수로 있을 값어치가 있다).
 
 ### B-4. `coding-style.md`의 `## Code Quality Checklist` — 94B (~0.02%)
@@ -150,10 +150,10 @@ Context7 → Exa를 **필수**로 돌리라고 못 박혀 있는데, 매 구현�
 
 ### C-1. `git-workflow.md`의 `## Pull Request Workflow` — 410B (~0.10%)
 
-이 리포는 lead가 main에 직접 커밋하는 흐름이라 PR 절차를 쓰지 않는다.
+이 리포는 team-lead가 main에 직접 커밋하는 흐름이라 PR 절차를 쓰지 않는다.
 **다만 사용자의 다른 프로젝트에서 PR을 쓴다면 남겨야 한다.** 확인 필요.
 
-`## Commit Message Format`(196B)은 **반드시 유지** — lead가 매번 쓰는 형식이다.
+`## Commit Message Format`(196B)은 **반드시 유지** — team-lead가 매번 쓰는 형식이다.
 
 ### C-2. `RTK.md`의 `## Installation Verification` — 318B (~0.08%)
 
@@ -179,9 +179,9 @@ Context7 → Exa를 **필수**로 돌리라고 못 박혀 있는데, 매 구현�
 | `~/.claude/CLAUDE.md` (236B)                    | `@RTK.md` 로드와 graphify 트리거뿐. 더 줄일 것이 없다 |
 | `coding-style.md` 2,627B                        | developer가 매 턴 따르는 실동 규칙                    |
 | `security.md` `## Secret Management`            | 신뢰 경계                                             |
-| `git-workflow.md` `## Commit Message Format`    | lead가 매 커밋에 사용                                 |
-| `testing.md` 커버리지·AAA·네이밍                | reviewer 판정 기준 + 실제 코드 컨벤션                 |
-| `code-review.md` 심각도·승인 기준               | reviewer 실사용                                       |
+| `git-workflow.md` `## Commit Message Format`    | team-lead가 매 커밋에 사용                                 |
+| `testing.md` 커버리지·AAA·네이밍                | code-reviewer 판정 기준 + 실제 코드 컨벤션                 |
+| `code-review.md` 심각도·승인 기준               | code-reviewer 실사용                                       |
 | `development-workflow.md` `## Before You Start` | 파인의 `say` 되묻기 경로와 직결                       |
 | `RTK.md` Meta Commands·Hook-Based Usage         | rtk 훅이 실동 중                                      |
 

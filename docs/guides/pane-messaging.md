@@ -12,14 +12,14 @@
 메시지 본문은 영어로 간결하게 쓴다. 상세 보고처는 각 역할 지침을 따른다.
 
 ```bash
-say lead "[backend] Implementation complete."
-say :0.0 "[backend] Tests passed."
-./bin/say team1:lead "[backend] Implementation complete."
+say team-lead "[backend-developer] Implementation complete."
+say :0.0 "[backend-developer] Tests passed."
+./bin/say team1:team-lead "[backend-developer] Implementation complete."
 ```
 
 상대가 작업 중이면 큐에 넣고 즉시 반환하므로 발신자는 기다리지 않는다.
-작업을 즉시 중단시켜야 할 때는 `SAY_NOWAIT=1 say backend "Stop the current task."`로 큐를 우회한다.
-다음 담당자에게 넘긴 사실만으로 lead에 사본을 보내지 않는다. 차단·사용자 결정 필요·범위 변경은 종결 전에도 보고한다.
+작업을 즉시 중단시켜야 할 때는 `SAY_NOWAIT=1 say backend-developer "Stop the current task."`로 큐를 우회한다.
+다음 담당자에게 넘긴 사실만으로 team-lead에 사본을 보내지 않는다. 차단·사용자 결정 필요·범위 변경은 종결 전에도 보고한다.
 
 ## 현재 동작
 
@@ -73,14 +73,14 @@ Claude `StopFailure`(API 오류·한도)는 Stop과 같은 명령을 실행한�
 
 보고 마커는 수신자를 구분하지 않는 ‘이번 턴에 보고했는가’ 상태다. `say`가 큐에 적재하거나 즉시 전송 경로를 처리할 때 기록한다.
 Claude·Codex 모두 생성된 `UserPromptSubmit` 훅이 보고 마커를 초기화한다.
-lead 외 팀원의 Stop은 마커가 있으면 소비하고, 없으면 lead에 미보고 종료 신호를 보낸다.
-lead의 Stop은 자기 자신에게 종료 신호를 보내지 않는다.
+team-lead 외 팀원의 Stop은 마커가 있으면 소비하고, 없으면 team-lead에 미보고 종료 신호를 보낸다.
+team-lead의 Stop은 자기 자신에게 종료 신호를 보내지 않는다.
 
 인계 표(`team/handoffs.md`)를 받은 파인에는 기동 성공 시 `@team_handoff 1`이 붙는다. 이 파인의 `say`는 본문에 `Task: {id}`가 있고 `Result: {종류}`가 `question`·`note`가 아닐 때만 마커를 기록한다.
-진행 질문과 참고 알림만 보낸 턴은 보고로 세지 않으므로 Stop이 lead에 미보고 신호를 보낸다. `@team_handoff`가 없는 파인(이전 설정으로 기동)은 예전처럼 모든 `say`를 보고로 센다.
-인계 표는 역할 지침 끝의 `## 인계 (자동 생성)` 절로 렌더링된다. 현재 팀에 없는 역할은 발신·수신 칸에서 빠지고, lead가 아닌 역할은 자기 또는 `*`가 걸린 행만 본다.
+진행 질문과 참고 알림만 보낸 턴은 보고로 세지 않으므로 Stop이 team-lead에 미보고 신호를 보낸다. `@team_handoff`가 없는 파인(이전 설정으로 기동)은 예전처럼 모든 `say`를 보고로 센다.
+인계 표는 역할 지침 끝의 `## 인계 (자동 생성)` 절로 렌더링된다. 현재 팀에 없는 역할은 발신·수신 칸에서 빠지고, team-lead가 아닌 역할은 자기 또는 `*`가 걸린 행만 본다.
 
-watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대상 역할·프로젝트 변경) 대상이 lead가 아닐 때 lead에 알린다.
+watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대상 역할·프로젝트 변경) 대상이 team-lead가 아닐 때 team-lead에 알린다.
 알림 형식은 `[say] Task: {본문의 Task 값 또는 -}. Result: note. Delivery failed to {역할}. Failure: {실패 ID}. Check: team failures`다.
 알림은 `TMUX_PANE` 없이 보내 발신 파인의 보고 마커를 남기지 않는다.
 
@@ -90,11 +90,11 @@ watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대�
 - 큐 적재 성공이 최종 수신을 보장하지 않는다. 전송 경고, 남은 큐, `dropped.log`와 해당 pane 상태를 확인한다.
 - 수신 상태는 파인마다 마지막 전달 한 건만 추적한다. 새 제출이 이전 미확인 기록을 덮어쓴다.
 - 형식 기반 보고 판정은 문자열 패턴만 본다. `Task:`와 `Result:`가 있으면 표에 없는 종류도 보고로 센다.
-- 대상이 lead인 메시지가 실패하면 알릴 곳이 없다. lead는 `team status`의 전송 실패 수로 확인한다.
+- 대상이 team-lead인 메시지가 실패하면 알릴 곳이 없다. team-lead는 `team status`의 전송 실패 수로 확인한다.
 - `@team_receipt`가 없는 파인(이전 설정으로 기동)은 수신 상태를 표시하지 않는다. 그 파인을 재기동하면 표시된다.
 - 수신 확인은 공급자 TUI가 `UserPromptSubmit` 훅에 입력 본문 전체를 넘긴다는 가정에 기댄다. 다르면 그 공급자는 `수신 미확인`으로 남는다(본문을 다시 보내지는 않는다).
 - `tmux send-keys` 직접 실행은 큐를 우회한다. 팀 pane 간 전달은 `say`를 사용한다.
-- 자동 미보고 신호가 오면 lead는 해당 pane만 확인한다. 정상 흐름에서는 반복 폴링하지 않는다.
+- 자동 미보고 신호가 오면 team-lead는 해당 pane만 확인한다. 정상 흐름에서는 반복 폴링하지 않는다.
 
 ## 과거 장애 연혁
 
@@ -127,7 +127,7 @@ watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대�
 | 7    | `3b90a37`           | 하단 5줄 검사 + 30분 상한                | busy 오탐, 무한 대기                        |
 | 8    | `6c71244` `703aa7d` | 큐 키 정규화 + `mkdir` 락                | 큐 갈라짐, 조용한 유실                      |
 | 9    | `ae6efc5`           | 훅 기반 busy 마커                        | 화면 문구 오탐(bypass-permissions)          |
-| 10   | (이 커밋)           | 보고 마커 턴 경계 초기화 + 보고 프로토콜 | 보고했는데 "미보고" 신호, lead 수신 전용 턴 |
+| 10   | (이 커밋)           | 보고 마커 턴 경계 초기화 + 보고 프로토콜 | 보고했는데 "미보고" 신호, team-lead 수신 전용 턴 |
 
 ### 각 실패의 내용
 
@@ -152,17 +152,17 @@ CLAUDE.md:21  tmux capture-pane -t team:0.{N} -p | tail -5
 
 #### 1단계 — 역할별 지침 분리 (`2cf3e6e`)
 
-0단계의 CLAUDE.md는 lead 전용이었는데 6개 파인이 이걸 똑같이 물려받았다. architect
-파인도 developer 파인도 "팀원에게 배분하라"는 lead 지침을 읽는 상태였다.
+0단계의 CLAUDE.md는 team-lead 전용이었는데 6개 파인이 이걸 똑같이 물려받았다. architect
+파인도 developer 파인도 "팀원에게 배분하라"는 team-lead 지침을 읽는 상태였다.
 
 역할 지침을 `team/*.md`로 쪼개 `--append-system-prompt`로 파인마다 자기 것만
 주입하도록 바꿨다. 통신 수단은 그대로 `send-keys`이고, 각 역할 문서가 자기 보고
 대상을 명시하는 형태가 됐다.
 
 ```
-lead.md:21      | architect (설계) | team:0.1 | tmux send-keys -t team:0.1 "..." Enter |
-architect.md:29   tmux send-keys -t team:0.0 "lead, 아키텍처 설계 완료: [요약]" Enter
-reviewer.md:34    tmux send-keys -t team:0.1 "architect, [파일명] 리뷰 완료: [핵심 소견]" Enter
+team-lead.md:21      | architect (설계) | team:0.1 | tmux send-keys -t team:0.1 "..." Enter |
+architect.md:29   tmux send-keys -t team:0.0 "team-lead, 아키텍처 설계 완료: [요약]" Enter
+code-reviewer.md:34    tmux send-keys -t team:0.1 "architect, [파일명] 리뷰 완료: [핵심 소견]" Enter
 ```
 
 #### 2단계 — Enter 누락 (`6a311a6`)
@@ -179,7 +179,7 @@ reviewer.md:34    tmux send-keys -t team:0.1 "architect, [파일명] 리뷰 완�
 
 `say`가 있어도 파인이 **호출 자체를 하지 않는** 경우가 남았다. 원인이 둘이었다.
 
-**architect가 보고를 삼킴.** researcher/reviewer는 "architect에게만 보고, lead
+**architect가 보고를 삼킴.** researcher/code-reviewer는 "architect에게만 보고, team-lead
 직보고 금지"였는데, architect.md에는 받은 보고를 어떻게 처리하라는 지침이 없었다.
 보고가 architect에서 끊겼다.
 
@@ -189,9 +189,9 @@ reviewer.md:34    tmux send-keys -t team:0.1 "architect, [파일명] 리뷰 완�
 
 > **응답 텍스트에 "완료했습니다"라고 쓰는 것은 보고가 아니다**
 
-대응으로 lead.md에 폴링 백스톱을 넣었다. 30~60초 간격으로 미완료 파인을 캡처해
+대응으로 team-lead.md에 폴링 백스톱을 넣었다. 30~60초 간격으로 미완료 파인을 캡처해
 확인하는 방식이다. **이것이 나중에 토큰 비용 문제의 출발점이 된다** — 폴링 1회가
-lead의 새 유저 턴이라 그때까지의 컨텍스트 전체가 재청구되고, lead는 모든 보고가
+team-lead의 새 유저 턴이라 그때까지의 컨텍스트 전체가 재청구되고, team-lead는 모든 보고가
 모여 컨텍스트가 가장 빨리 불어나는 파인이다. 이후 Stop 훅으로 대체되는 과정은
 [token-cost.md](token-cost.md) 참조.
 
@@ -199,13 +199,13 @@ lead의 새 유저 턴이라 그때까지의 컨텍스트 전체가 재청구되
 
 Stop 훅 커맨드 안의 `tmux display-message -p '#{pane_index}'`가 자기 파인이 아니라
 **그 시점의 활성 파인 번호**를 반환했다. 훅 프로세스에 `TMUX_PANE`이 전달되지 않기
-때문이다. lead가 활성 상태이던 탓에 모든 파인이 lead 자신인 :0.0으로 종료 신호를
-보냈고, lead는 어느 파인이 미보고인지 특정할 수 없었다.
+때문이다. team-lead가 활성 상태이던 탓에 모든 파인이 team-lead 자신인 :0.0으로 종료 신호를
+보냈고, team-lead는 어느 파인이 미보고인지 특정할 수 없었다.
 
 파인 번호를 호출 시점의 `$pane`에서 직접 가져오도록 고쳤다.
 
 같은 커밋에서 **중복 신호 억제**도 넣었다. 본 보고와 종료 신호가 둘 다 도착하면
-lead 턴을 한 번 더 태운다. `say`가 `$HOME/.cache/team-say/{파인번호}`에 마커를 남기고,
+team-lead 턴을 한 번 더 태운다. `say`가 `$HOME/.cache/team-say/{파인번호}`에 마커를 남기고,
 Stop 훅은 마커가 있으면 신호를 생략하고 마커만 소비한다. 훅이 부르는 `say`는
 `TMUX_PANE`이 없어 마커를 남기지 않으므로, 신호가 자기 자신을 억제하지 않는다.
 
@@ -305,22 +305,22 @@ append와 '빈 큐 판정+rm+dequeue'를 같은 락으로 상호배제해, 읽�
 #### 10단계 — 마커가 1비트인데 한 턴에 여러 번 보고한다 (이 커밋)
 
 9단계까지는 "메시지가 전달되는가"를 다뤘다. 10단계는 그 다음 문제다 —
-**메시지는 전부 도착했는데 lead의 턴이 낭비된다.**
+**메시지는 전부 도착했는데 team-lead의 턴이 낭비된다.**
 
-commerce-data-platform Phase 6 세션(`.claude-logs`, lead 56턴)을 실측했다.
+commerce-data-platform Phase 6 세션(`.claude-logs`, team-lead 56턴)을 실측했다.
 
-먼저 확인한 것: architect·reviewer가 lead로 보낸 29건은 **전부 도착했다.
+먼저 확인한 것: architect·code-reviewer가 team-lead로 보낸 29건은 **전부 도착했다.
 누락 0건.** 3단계에서 세운 Stop 훅 백스톱은 제대로 동작하고 있었다.
 
 문제는 반대 방향이었다.
 
 **증상 1 — 보고했는데 "미보고" 신호가 간다.** 종료 신호 4건이 나갔는데
-4건 모두 해당 파인이 그 턴에 실제로 보고를 한 뒤였다. reviewer 기록:
+4건 모두 해당 파인이 그 턴에 실제로 보고를 한 뒤였다. code-reviewer 기록:
 
 ```
-14:02:00  say architect "[reviewer] fact_orders schema..."   ← 마커 찍힘
-14:02:08  say lead "[reviewer] fact_orders FK Test..."        ← 같은 마커 덮어씀
-14:04:41  [reviewer] (자동) 응답 종료 — 미보고 시 확인 필요    ← 오탐
+14:02:00  say architect "[code-reviewer] fact_orders schema..."   ← 마커 찍힘
+14:02:08  say team-lead "[code-reviewer] fact_orders FK Test..."        ← 같은 마커 덮어씀
+14:04:41  [code-reviewer] (자동) 응답 종료 — 미보고 시 확인 필요    ← 오탐
 ```
 
 `record_marker`는 발신 파인 기준 키로 파일 **하나**를 찍는다(수신자 구분
@@ -332,33 +332,33 @@ commerce-data-platform Phase 6 세션(`.claude-logs`, lead 56턴)을 실측했�
 시작마다 비운다. 이 훅이 없는 Codex 파인은 Stop 훅의 삭제가 유일한
 초기화 지점이라, 그쪽 주석에 그 사실을 명시했다.
 
-**증상 2 — lead 턴의 35%가 보고를 읽기만 하고 끝난다.** 56턴 중 19턴이
+**증상 2 — team-lead 턴의 35%가 보고를 읽기만 하고 끝난다.** 56턴 중 19턴이
 툴 호출 0건이었다. 전문을 대조하니 두 부류였다.
 
 _FYI 사본(7건)_ — 본문에 "developer에 전달했다", "architect 경유함",
-"지시했다"가 박혀 있다. 보고자가 **이미 다음 사람에게 넘겼고** lead에는
-사본을 보낸 것이다. lead가 할 일이 구조적으로 없다.
+"지시했다"가 박혀 있다. 보고자가 **이미 다음 사람에게 넘겼고** team-lead에는
+사본을 보낸 것이다. team-lead가 할 일이 구조적으로 없다.
 
-출처는 지침이었다. `team/roles/reviewer.md`에 "**동시에 lead에게도 리뷰가
+출처는 지침이었다. `team/roles/code-reviewer.md`에 "**동시에 team-lead에게도 리뷰가
 끝났음을 알린다**"가 있었다. 모델이 과하게 보고한 게 아니라 시킨 대로
 한 것이다.
 
 _중간 상태 보고(9건)_ — "보류 기록 완료", "체크박스 갱신 확인", "재확인
-완료". 특히 같은 사안(Watermark Guard)에 developer·reviewer·architect가
-**각자 따로** lead에 보고해 3턴이 한 사안에 쓰였다.
+완료". 특히 같은 사안(Watermark Guard)에 developer·code-reviewer·architect가
+**각자 따로** team-lead에 보고해 3턴이 한 사안에 쓰였다.
 
 세 가지를 고쳤다.
 
-1. **FYI 사본 폐지** — `reviewer.md`의 "동시에 lead에게도" 지침을 삭제하고
+1. **FYI 사본 폐지** — `code-reviewer.md`의 "동시에 team-lead에게도" 지침을 삭제하고
    "작성자가 수정을 마치면 작성자가 직접 보고한다"로 바꿨다. 설계 판단
    경유 구간에도 같은 금지를 명시했다.
 2. **보고 시점 이동** — architect는 사본을 **없애면 안 된다**(유일한 중간
-   노드라 삼키면 lead가 영영 모른다). 문제는 사본이 아니라 시점이었다.
+   노드라 삼키면 team-lead가 영영 모른다). 문제는 사본이 아니라 시점이었다.
    지시를 넘긴 시점에는 결과가 없으므로, 그 지시의 결과까지 확인한 뒤
    한 번에 보고하도록 바꿨다. 자기 손에서 끝나는 산출물(설계 문서·계획)은
    완료 즉시 보고를 유지한다.
 3. **공통 규칙** — CLAUDE.md/AGENTS.md 보고 규칙에 "다음 담당자에게 직접
-   전달한 건은 사본 없음", "작업 단위가 끝날 때 한 번만", "한 턴에 lead로
+   전달한 건은 사본 없음", "작업 단위가 끝날 때 한 번만", "한 턴에 team-lead로
    두 번 이상 `say` 하지 않는다"를 넣었다. 마지막 항목은 증상 1의 마커
    경합을 지침 쪽에서도 막는다.
 
@@ -371,8 +371,8 @@ Test 건)을 한 번 돌렸다.
 | 종료 신호 오탐           | 4         | 0            |
 | 역할 보고 중 툴 호출 0턴 | 16        | 1(종결 보고) |
 
-architect 발신 3건 중 lead로 간 것은 1건뿐이었다 — 구현 지시와 중간
-검수는 developer에만 가고, lead에는 판정이 끝난 뒤 한 번. 의도한 경로다.
+architect 발신 3건 중 team-lead로 간 것은 1건뿐이었다 — 구현 지시와 중간
+검수는 developer에만 가고, team-lead에는 판정이 끝난 뒤 한 번. 의도한 경로다.
 
 표본 1회라 절감률을 확정하지는 못한다. 방향만 확인한 상태다.
 
@@ -380,6 +380,6 @@ architect 발신 3건 중 lead로 간 것은 1건뿐이었다 — 구현 지시�
 
 - 구현: [bin/say](../../bin/say), [setup-team.sh](../../setup-team.sh)의 `stop_hook_cmd_for_role`, `start_claude_in_pane`, `write_codex_role_agents`
 - 공통 지침: [CLAUDE.md](../../CLAUDE.md)·[AGENTS.md](../../AGENTS.md)의 ‘팀 통신·보고’
-- 역할별 처리: [lead](../../team/roles/lead.md)의 ‘보고 수신 체계’, [architect](../../team/roles/architect.md)의 ‘판단·완료 보고’, [reviewer](../../team/roles/reviewer.md)의 ‘보고 경로’
+- 역할별 처리: [team-lead](../../team/roles/team-lead.md)의 ‘보고 수신 체계’, [architect](../../team/roles/architect.md)의 ‘판단·완료 보고’, [code-reviewer](../../team/roles/code-reviewer.md)의 ‘보고 경로’
 - 관련 문서: [토큰 비용 가이드](token-cost.md), [README의 패널 간 메시지](../../README.md#패널-간-메시지)
 - 과거 커밋: `6a311a6`, `3dbfd40`, `47a3b2d`, `fafc2d6`, `c37ac6f`, `3b90a37`, `6c71244`, `703aa7d`, `ae6efc5`

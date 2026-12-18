@@ -30,11 +30,11 @@
 
 ### 역할별 판단
 
-- caveman은 모든 파인에 준다. 켠 파인이 아니라 lead가 보고를 입력으로 받아 이득을 회수하는 구조이며, 팀 전체 출력 문체 통일의 가치가 고정비보다 크다는 판단이다.
-- ponytail은 최종적으로 developer에만 준다. 기존 헬퍼 재사용부터 한 줄 구현까지의 사다리 중 코드 대상인 2~7단을 실제로 사용하는 역할이 developer이기 때문이다. lead·architect·reviewer의 YAGNI 판단은 역할 지침의 한 문장으로 보완하는 편이 고정비보다 훨씬 싸다.
-- serena는 고정비가 가장 크므로 현재는 developer·reviewer에만 준다. frontend를 실제로 구현하는 designer 역할을 다시 활성화하면 Serena의 LSP 백엔드가 ts/tsx·vue·svelte·html·scss와 심볼 참조 탐색을 지원한다는 점을 고려해 별도로 배정 여부를 판단한다.
+- caveman은 모든 파인에 준다. 켠 파인이 아니라 team-lead가 보고를 입력으로 받아 이득을 회수하는 구조이며, 팀 전체 출력 문체 통일의 가치가 고정비보다 크다는 판단이다.
+- ponytail은 최종적으로 developer에만 준다. 기존 헬퍼 재사용부터 한 줄 구현까지의 사다리 중 코드 대상인 2~7단을 실제로 사용하는 역할이 developer이기 때문이다. team-lead·architect·code-reviewer의 YAGNI 판단은 역할 지침의 한 문장으로 보완하는 편이 고정비보다 훨씬 싸다.
+- serena는 고정비가 가장 크므로 현재는 developer·code-reviewer에만 준다. frontend-developer를 실제로 구현하는 designer 역할을 다시 활성화하면 Serena의 LSP 백엔드가 ts/tsx·vue·svelte·html·scss와 심볼 참조 탐색을 지원한다는 점을 고려해 별도로 배정 여부를 판단한다.
 
-`CLAUDE_PLUGIN_ROLES`와 역할별 스킬 집합은 `team/config.claude.sh`가 원본이다. 배분을 바꿀 때에는 역할별 사용 빈도뿐 아니라 lead에 집계되는 보고의 비용도 함께 검토한다.
+`CLAUDE_PLUGIN_ROLES`와 역할별 스킬 집합은 `team/config.claude.sh`가 원본이다. 배분을 바꿀 때에는 역할별 사용 빈도뿐 아니라 team-lead에 집계되는 보고의 비용도 함께 검토한다.
 
 ### 상충하는 과거 권고의 우선순위
 
@@ -74,7 +74,7 @@ Codex 역할별 `.codex/hooks.json`은 프로젝트 로컬 훅이므로 기본�
 - `Stop`에서 busy 마커를 지우고, 본 보고 마커가 없을 때만 자동 종료 신호를 보낸다.
 - `/clear`·`/compact`는 진행 중인 턴을 Stop 훅 없이 끊을 수 있으므로, `SessionStart`에서 잔존 busy 마커를 지운다.
 
-보고 마커는 “이번 턴에 보고했는가”를 나타내는 1비트다. 턴 시작에서 초기화하지 않으면 한 턴에 여러 번 보고했을 때 Stop 훅이 한 번만 소비한 마커가 다음 턴의 종료 신호를 잘못 억제할 수 있다. 과거에는 reviewer가 14:02에 보고한 뒤 14:04에 미보고 종료 신호가 오탐으로 발생한 사례도 있었다.
+보고 마커는 “이번 턴에 보고했는가”를 나타내는 1비트다. 턴 시작에서 초기화하지 않으면 한 턴에 여러 번 보고했을 때 Stop 훅이 한 번만 소비한 마커가 다음 턴의 종료 신호를 잘못 억제할 수 있다. 과거에는 code-reviewer가 14:02에 보고한 뒤 14:04에 미보고 종료 신호가 오탐으로 발생한 사례도 있었다.
 
 마커 키는 논리적 파인 번호가 아니라 tmux의 세션·파인 고유 ID로 만든다. 같은 세션 이름으로 팀을 다시 만들어도 이전 실행의 marker와 충돌하지 않게 하기 위해서다.
 
@@ -88,8 +88,8 @@ Stop 훅 종료 신호는 Claude와 Codex 양쪽에서 `command` 타입으로 �
 
 - `stop_hook_cmd_for_role`는 순수 셸 명령 문자열을 `STOP_HOOK_CMD`에 넣는다.
 - Claude·Codex 설정을 만드는 소비자가 JSON의 `command` 필드에 넣기 직전에 `json_escape`를 적용한다.
-- lead는 수신처가 자기 자신(`:0.0`)이므로 종료 신호를 보내지 않고 busy 마커만 지운다.
-- 그 외 역할은 본 보고 마커가 있으면 이를 소비하고 조용히 끝내며, 없을 때만 lead에 자동 종료 신호를 보낸다.
+- team-lead는 수신처가 자기 자신(`:0.0`)이므로 종료 신호를 보내지 않고 busy 마커만 지운다.
+- 그 외 역할은 본 보고 마커가 있으면 이를 소비하고 조용히 끝내며, 없을 때만 team-lead에 자동 종료 신호를 보낸다.
 
 ## 컨텍스트 축소 시 `/clear`를 강제하지 않는 이유
 

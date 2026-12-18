@@ -6,7 +6,7 @@
 
 ## 판정 근거
 
-`setup-team.sh:886`의 재기동 경로와 `UserPromptSubmit` 훅은 같은 파인 키의 busy 파일에 `hook`을 쓴다. reviewer는 격리 tmux에서 실제 `say`와 생성된 Claude 훅으로 충돌을 재현했다. Claude `SessionStart`가 파일을 지운 뒤 `say`가 프롬프트를 제출하면 `UserPromptSubmit`이 같은 경로에 새 마커를 만든다. 현재 패치의 기동 완료 처리(`setup-team.sh:1453`)는 이 새 마커를 지운다. 파일의 `hook` 값으로는 어느 쪽에서 썼는지 구분할 수 없다.
+`setup-team.sh:886`의 재기동 경로와 `UserPromptSubmit` 훅은 같은 파인 키의 busy 파일에 `hook`을 쓴다. code-reviewer는 격리 tmux에서 실제 `say`와 생성된 Claude 훅으로 충돌을 재현했다. Claude `SessionStart`가 파일을 지운 뒤 `say`가 프롬프트를 제출하면 `UserPromptSubmit`이 같은 경로에 새 마커를 만든다. 현재 패치의 기동 완료 처리(`setup-team.sh:1453`)는 이 새 마커를 지운다. 파일의 `hook` 값으로는 어느 쪽에서 썼는지 구분할 수 없다.
 
 별도 tmux 소켓에서 `respawn-pane -k` 전후를 확인했다. `pane_pid`가 바뀌어도 파인 키와 `@team_start_state=starting`은 유지된다. Codex가 첫 프롬프트를 받기 전에 `SessionStart`를 실행하지 않는 경우에도 기동 스크립트가 이 옵션으로 전송을 열 수 있다.
 

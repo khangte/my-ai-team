@@ -18,7 +18,7 @@
 | Codex 스킬·플러그인 | 역할별 `CODEX_HOME`과 스킬 링크로 구성 | [config.codex.sh](../../team/config.codex.sh) |
 | Claude 번들·컨텍스트 설정 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` 주입 | [setup-team.sh](../../setup-team.sh)의 `start_claude_in_pane` |
 | rtk | Claude의 Bash `PreToolUse`에 `rtk hook claude` 주입. Codex에는 동일 재작성 훅을 구성하지 않음 | [setup-team.sh](../../setup-team.sh) |
-| 중복 종료 신호 억제 | 보고 마커가 있으면 Stop의 미보고 신호 생략. lead는 자기 자신에게 종료 신호를 보내지 않음 | `stop_hook_cmd_for_role` |
+| 중복 종료 신호 억제 | 보고 마커가 있으면 Stop의 미보고 신호 생략. team-lead는 자기 자신에게 종료 신호를 보내지 않음 | `stop_hook_cmd_for_role` |
 | 통신·출력 절약 | `say` 큐, 단계별 최종 담당자 보고, 동일 구간 반복 열람 제한 | [메시징 가이드](pane-messaging.md), [AGENTS.md](../../AGENTS.md), [CLAUDE.md](../../CLAUDE.md) |
 
 모델·플러그인 배분은 위 설정 파일을 기준으로 확인한다. 아래 과거 기록의 Opus·developer·designer·researcher와 gstack 배분은 현행 기본값이 아니다.
@@ -136,10 +136,10 @@ cwd가 홈 밖일 때만 성립한다.
 
 `setup-team.sh` `start_claude_in_pane()`, 마커 파일 `$HOME/.cache/team-say/{파인번호}`.
 
-각 파인은 응답이 끝나면 Stop 훅으로 lead에 "응답 종료" 신호를 보낸다. 파인이
+각 파인은 응답이 끝나면 Stop 훅으로 team-lead에 "응답 종료" 신호를 보낸다. 파인이
 보고를 잊어도 harness가 훅을 실행하므로 신호는 반드시 나간다.
 
-문제는 파인이 `say`로 본 보고를 **이미 보낸** 경우다. 그러면 lead는 같은 건에
+문제는 파인이 `say`로 본 보고를 **이미 보낸** 경우다. 그러면 team-lead는 같은 건에
 대해 보고 1회 + 종료 신호 1회, 총 2턴을 태운다. 그래서 `say`가 마커 파일을
 남기고, Stop 훅은 마커가 있으면 신호를 생략하며 마커를 소비(삭제)한다.
 보고 없이 끝난 응답에서는 마커가 없으므로 신호가 정상 발송된다.
@@ -187,11 +187,11 @@ tmux 타이핑 방식이라서 필요한 보정이고, 도구 호출인 `SendMes
 따라서 현행 유지가 맞다 — 파인 간에는 `say`, `SendMessage`는 팀 밖 세션이
 특정 파인을 직접 찌를 때만. 두 방식의 기능 차이 전체는 [README의 패널 간 메시지](../../README.md#패널-간-메시지)를 참조한다.
 
-#### 4. lead 모델 선택 — 컨텍스트 × 단가
+#### 4. team-lead 모델 선택 — 컨텍스트 × 단가
 
 당시 모델 설정은 `MEMBER_MODELS` 배열이었다. 현재 원본은 [team/config.sh](../../team/config.sh)의 `MEMBERS`다.
 
-lead는 직접 작업하지 않고 배분·수합만 하지만, **모든 보고가 모이므로 컨텍스트가
+team-lead는 직접 작업하지 않고 배분·수합만 하지만, **모든 보고가 모이므로 컨텍스트가
 가장 빨리 불어나는 파인**이다. 비싼 모델 × 최장 컨텍스트 조합을 피해 Sonnet을
 쓰고, 깊은 판단이 필요한 architect만 Opus로 둔다.
 
@@ -203,8 +203,8 @@ lead는 직접 작업하지 않고 배분·수합만 하지만, **모든 보고�
 
 단, `--setting-sources project`가 유저 settings.json(훅)까지 끄기 때문에
 `start_claude_in_pane()`이 `PreToolUse`(rtk 재작성 훅)를 `--settings`로 **모든
-파인에 명시 주입**한다. lead도 예외가 아니다 — lead는 Stop 훅만 제외된다
-(종료 신호의 수신처가 lead 자신이라 무한 루프가 되기 때문).
+파인에 명시 주입**한다. team-lead도 예외가 아니다 — team-lead는 Stop 훅만 제외된다
+(종료 신호의 수신처가 team-lead 자신이라 무한 루프가 되기 때문).
 
 #### 6. 역할별 플러그인 활성화 — 턴당 고정비
 
@@ -227,16 +227,16 @@ caveman·ponytail·serena는 유저 전역 `~/.claude/settings.json`의
 배분은 전 파인 일괄이 아니라 역할별 차등이다 — 파인 5개 × 매 턴이라 고정비가
 크므로 쓰지 않을 파인에는 주지 않는다는, `[4/7]` 스킬 제한과 동일한 논리다.
 
-- **caveman → 전 파인.** 켠 파인이 아니라 **lead가 이득을 회수하는 구조**다 —
-  파인 5개가 응답을 압축하면 그 보고가 전부 lead 입력으로 들어가기 때문이다
-  (lead는 모든 보고가 모여 컨텍스트가 가장 빨리 불어나는 파인, 위 "4. lead 모델
-  선택" 참조). 일부 파인만 켜면 그만큼 lead 압축 효과가 샌다.
+- **caveman → 전 파인.** 켠 파인이 아니라 **team-lead가 이득을 회수하는 구조**다 —
+  파인 5개가 응답을 압축하면 그 보고가 전부 team-lead 입력으로 들어가기 때문이다
+  (team-lead는 모든 보고가 모여 컨텍스트가 가장 빨리 불어나는 파인, 위 "4. team-lead 모델
+  선택" 참조). 일부 파인만 켜면 그만큼 team-lead 압축 효과가 샌다.
 - **ponytail → developer만.** 사다리 7단 중 2~7단(기존 헬퍼 재사용, 표준
   라이브러리, 네이티브 기능, 설치된 의존성, 한 줄 구현)이 전부 코드 대상이라
   코드를 직접 쓰지 않는 역할에서는 1단 YAGNI만 남는데, 그 한 줄은 역할 지침에
   문장으로 넣는 편이 100배 싸다(고정비 2.2K/호출 대 ~20토큰).
-- **serena → developer·reviewer만.** 고정비가 가장 크고 용도가 명확히 갈린다.
-  lead는 코드를 안 쓰고, researcher는 웹 조사, designer는 디자인이 주 업무라
+- **serena → developer·code-reviewer만.** 고정비가 가장 크고 용도가 명확히 갈린다.
+  team-lead는 코드를 안 쓰고, researcher는 웹 조사, designer는 디자인이 주 업무라
   심볼 단위 코드 탐색이 죽은 무게다. architect도 뺐다 — 설계 시 기존 구조 파악에
   쓸 여지는 있지만 Opus라 토큰 단가가 가장 비싸다.
 - **superpowers → enabledPlugins 없음.** `[4/7]`이 플러그인 캐시에서 스킬
@@ -247,13 +247,13 @@ caveman·ponytail·serena는 유저 전역 `~/.claude/settings.json`의
 SessionStart 훅은 `node`로, `bin/log-hook`은 `python3`로 돈다. 이 스크립트가
 `export PATH=...`로 만드는 non-interactive 셸에 이 인터프리터가 없으면 훅이
 **조용히(non-blocking) 실패**해 해당 파인만 플러그인이 안 걸린 것처럼 보인다
-(실측: lead 파인에서 재현). 원인은 PATH 보강이 rtk·claude·bun만 챙기고
+(실측: team-lead 파인에서 재현). 원인은 PATH 보강이 rtk·claude·bun만 챙기고
 node·python3를 빠뜨린 것 — 지금은 nvm 최신 버전과 시스템 경로를 함께 넣는다.
 
 #### 7. 멀티 에이전트 파인 토큰 최적화 T1-T6 (`f0320d8`)
 
 researcher가 docs-mcp 실전 로그를 감사하고 architect가 재검증한 실행 작업 목록을
-developer가 구현, reviewer가 확인한 항목들이다. 근거 문서는
+developer가 구현, code-reviewer가 확인한 항목들이다. 근거 문서는
 [감사 결과](../architect-review/1_multi-agent-audit-verification.md)와 [실행 목록](../architect-review/2_token-optimization-tasks.md), [T4 실험](../architect-review/3_t4-claude-config-dir-spike.md), [후속 판정](../architect-review/4_config-sh-designer-and-t4-verdict.md)이다.
 
 - **200K 자동 compaction.** `CLAUDE_CODE_DISABLE_1M_CONTEXT`를 전 파인에 적용해
@@ -268,9 +268,9 @@ developer가 구현, reviewer가 확인한 항목들이다. 근거 문서는
   Read하지 않는다"와 "300줄 넘는 파일은 offset/limit으로 필요한 구간만" 규칙을
   추가. 실측상 세션 내 중복 Read가 developer 파인 191회 등, 파인별로 최대
   6.4%까지 차지했다.
-- **lead 직접 코드 열람 차단.** lead 파인에 `permissions.deny`로
-  `Bash(tmux send-keys:*)`를 적용하고, `team/roles/lead.md`에 직접 `git diff`·`grep`
-  금지, `/clear` 주기적 지시 금지 문구를 추가. lead가 세션당 27.5k 토큰을 새로
+- **team-lead 직접 코드 열람 차단.** team-lead 파인에 `permissions.deny`로
+  `Bash(tmux send-keys:*)`를 적용하고, `team/roles/team-lead.md`에 직접 `git diff`·`grep`
+  금지, `/clear` 주기적 지시 금지 문구를 추가. team-lead가 세션당 27.5k 토큰을 새로
   청구하는 원인이 이 두 습관이었다(당시 역할 지침의 금지 항목).
 - **보류.** caveman·ponytail 플러그인을 파인별로 켜고 끄는 건(T7)은 사용자
   개인 설정 판단 영역이라 이 작업에서는 보류했다. 이후 caveman은 전 파인
@@ -279,14 +279,14 @@ developer가 구현, reviewer가 확인한 항목들이다. 근거 문서는
 
 ## 역할 지침에서 분리한 비용 근거
 
-2026-11-10 지침 정리 과정에서 lead·reviewer 문서의 비용 설명을 이 절로 옮겼다.
+2026-11-10 지침 정리 과정에서 team-lead·code-reviewer 문서의 비용 설명을 이 절로 옮겼다.
 아래 수치는 기존 문서의 과거 실측·당시 환경에 대한 기록이며, 이번 정리에서 재측정하지 않았다.
 
-- lead의 반복 화면 캡처는 불필요한 입력과 턴을 늘린다. ANSI escape·박스 테두리·스피너를 걸러 실제 텍스트만 보면 당시 기록에서는 출력이 대략 1/3로 줄었다.
-- lead가 코드 내용을 직접 읽으면 변경 판단을 맡은 architect·reviewer와 열람이 중복된다. 과거 실측에서 lead의 입력이 architect보다 커진 원인으로 기록됐다.
+- team-lead의 반복 화면 캡처는 불필요한 입력과 턴을 늘린다. ANSI escape·박스 테두리·스피너를 걸러 실제 텍스트만 보면 당시 기록에서는 출력이 대략 1/3로 줄었다.
+- team-lead가 코드 내용을 직접 읽으면 변경 판단을 맡은 architect·code-reviewer와 열람이 중복된다. 과거 실측에서 team-lead의 입력이 architect보다 커진 원인으로 기록됐다.
 - 주기적인 `/clear`는 세션을 초기화해 시스템 프롬프트·룰·스킬 목록의 캐시를 다시 생성하게 한다. 기존 기록의 27.5k 토큰과 200K 자동 압축은 당시 세션·설정에 대한 값이다. 역할 지침에는 주기적 `/clear` 금지와 작업 경계에서만 `/compact` 사용이라는 행동만 남긴다.
-- 판단이 자명한 코드 품질 지적을 architect에게 경유시키면 불필요한 판단 왕복이 생긴다. 기존 reviewer 지침은 이를 왕복 2회로 설명했다. 역할에는 작성자에게 직접 전달하는 분기만 남긴다.
-- reviewer의 불필요한 승인 사본은 작성자의 수신 턴과 미보고 종료 신호에 따른 lead의 추가 턴을 만들 수 있다. 다음 단계 진행에 승인이 필요한 수신자에게만 전달한다는 예외는 유지한다.
+- 판단이 자명한 코드 품질 지적을 architect에게 경유시키면 불필요한 판단 왕복이 생긴다. 기존 code-reviewer 지침은 이를 왕복 2회로 설명했다. 역할에는 작성자에게 직접 전달하는 분기만 남긴다.
+- code-reviewer의 불필요한 승인 사본은 작성자의 수신 턴과 미보고 종료 신호에 따른 team-lead의 추가 턴을 만들 수 있다. 다음 단계 진행에 승인이 필요한 수신자에게만 전달한다는 예외는 유지한다.
 
 ## 과거 측정의 한계와 후속 확인
 

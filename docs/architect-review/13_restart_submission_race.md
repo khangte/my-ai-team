@@ -6,7 +6,7 @@
 
 ## 판정 근거
 
-- `bin/say:328`과 `bin/say:449`의 상태 조회 뒤에도 `setup-team.sh:910–912`가 교체를 시작할 수 있다. `respawn-pane`은 파인 ID를 유지하므로 뒤늦게 실행된 `send-keys`는 교체된 파인에 들어간다. reviewer는 격리 tmux에서 직접 전송이 큐를 건너뛰고, `--drain-one`도 교체된 파인에 입력한 뒤 기존 큐 항목을 소비하는 것을 재현했다.
+- `bin/say:328`과 `bin/say:449`의 상태 조회 뒤에도 `setup-team.sh:910–912`가 교체를 시작할 수 있다. `respawn-pane`은 파인 ID를 유지하므로 뒤늦게 실행된 `send-keys`는 교체된 파인에 들어간다. code-reviewer는 격리 tmux에서 직접 전송이 큐를 건너뛰고, `--drain-one`도 교체된 파인에 입력한 뒤 기존 큐 항목을 소비하는 것을 재현했다.
 - `setup-team.sh:1453`은 `@team_receipt`와 `@team_handoff`보다 먼저 `ready`를 게시한다. `say`와 `team status`는 그 사이에 준비 완료 상태와 이전 파인 옵션을 함께 볼 수 있다.
 
 ## 수정 지시

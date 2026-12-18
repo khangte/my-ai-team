@@ -28,7 +28,7 @@ everything-claude-code(이하 ecc)의 스킬 카탈로그를 대조한 결과다
 | 플러그인                              | 대상 역할                         | 파인당 고정비 |
 | ------------------------------------- | --------------------------------- | ------------- |
 | `superpowers@claude-plugins-official` | (설치만, `enabledPlugins` 미등록) | 0             |
-| `serena@claude-plugins-official`      | developer, reviewer               | ~6K tok       |
+| `serena@claude-plugins-official`      | developer, code-reviewer               | ~6K tok       |
 | `ponytail@ponytail`                   | developer                         | ~2.2K tok     |
 | `caveman@caveman`                     | 전 파인 (`*`)                     | ~3.9K tok     |
 
@@ -36,12 +36,12 @@ everything-claude-code(이하 ecc)의 스킬 카탈로그를 대조한 결과다
 
 | 역할       | gstack                                                          | superpowers                                                              |
 | ---------- | --------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| lead       | (없음)                                                          | `finishing-a-development-branch`                                         |
+| team-lead       | (없음)                                                          | `finishing-a-development-branch`                                         |
 | architect  | `spec` `diagram` `document-generate` `health` `plan-eng-review` | `brainstorming` `writing-plans`                                          |
 | researcher | `scrape` `browse` `investigate`                                 | (없음)                                                                   |
 | designer   | `design-consultation` `design-review` `design-html` `diagram`   | `brainstorming`                                                          |
 | developer  | `investigate` `health` `codex` `learn`                          | `test-driven-development` `systematic-debugging` `receiving-code-review` |
-| reviewer   | `review` `qa` `health` `investigate`                            | `verification-before-completion`                                         |
+| code-reviewer   | `review` `qa` `health` `investigate`                            | `verification-before-completion`                                         |
 
 `config.sh` 기준 현재 활성 역할은 designer를 제외한 5개다.
 
@@ -62,10 +62,10 @@ ecc는 `~/.claude/plugins/cache/everything-claude-code/ecc/2.2.0`에 **이미 �
 
 | 현재 스킬                                                | 겹치는 ecc 스킬                                                   | 판정                                                                                                                                                |
 | -------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verification-before-completion` (superpowers, reviewer) | `verification-loop`, `agent-self-evaluation`, `delivery-gate`     | **중복.** ecc `verification-loop`은 npm/pnpm 빌드 명령을 하드코딩한 언어 종속 체크리스트라 오히려 범용성이 낮다. 교체 이득 없음                     |
+| `verification-before-completion` (superpowers, code-reviewer) | `verification-loop`, `agent-self-evaluation`, `delivery-gate`     | **중복.** ecc `verification-loop`은 npm/pnpm 빌드 명령을 하드코딩한 언어 종속 체크리스트라 오히려 범용성이 낮다. 교체 이득 없음                     |
 | `investigate` (gstack, 3개 역할)                         | `agent-introspection-debugging`                                   | **중복.** 후자는 대상이 "AI 에이전트 실패"로 좁다. 일반 디버깅은 `systematic-debugging`이 이미 담당                                                 |
 | `systematic-debugging` (superpowers, developer)          | `investigate-first`(caveman), `agent-introspection-debugging`     | **삼중 중복.** developer가 이미 `investigate` + `systematic-debugging` 둘 다 받는데 caveman 플러그인이 `investigate-first`까지 얹는다. 아래 §4 참조 |
-| `review` `qa` (gstack, reviewer)                         | `security-review`, `code-review` 계열, 언어별 `*-reviewer` 68종   | **부분 중복.** 언어별 리뷰어는 이 리포가 특정 스택에 묶여 있지 않아 대부분 죽은 무게                                                                |
+| `review` `qa` (gstack, code-reviewer)                         | `security-review`, `code-review` 계열, 언어별 `*-reviewer` 68종   | **부분 중복.** 언어별 리뷰어는 이 리포가 특정 스택에 묶여 있지 않아 대부분 죽은 무게                                                                |
 | `brainstorming` (superpowers)                            | `dev-team`, `team-builder`                                        | **개념 중복.** 후자는 페르소나 시뮬레이션이라 실제 파인 6개를 띄우는 이 리포 구조와 정면으로 겹치고 열등하다                                        |
 | `document-generate` (gstack, architect)                  | `living-docs-governance`, `code-tour`, `codebase-onboarding`      | **부분 중복.** 생성은 겹치나 거버넌스·온보딩 축은 새로움                                                                                            |
 | `health` (gstack, 3개 역할)                              | `plankton-code-quality`, `codehealth-mcp`                         | **중복.** 둘 다 외부 서비스(Plankton, CodeScene MCP) 의존이라 추가 설치 없이는 동작하지 않음                                                        |
@@ -216,7 +216,7 @@ frontmatter의 `hooks.PreToolUse`가 `freeze/bin/check-freeze.sh`를 물리며,
 **근거 3 — `systematic-debugging`은 팀의 다른 스킬과 이미 물려 있다.**
 본문이 `superpowers:test-driven-development`(Phase 4.1)와
 `superpowers:verification-before-completion`(Phase 4.3)을 명시적으로 호출한다.
-developer는 전자를, reviewer는 후자를 이미 갖고 있어 체인이 실제로 성립한다.
+developer는 전자를, code-reviewer는 후자를 이미 갖고 있어 체인이 실제로 성립한다.
 `investigate`의 `## Skill routing`은 gstack 스킬(`/ship`, `/review` 등)로
 연결되는데 developer에는 그 대부분이 없다.
 
@@ -231,13 +231,13 @@ developer는 전자를, reviewer는 후자를 이미 갖고 있어 체인이 실
 `systematic-debugging`의 요약본처럼 동작해 상충하지 않는다. 다만 이것은
 caveman `"*"` 배포에 딸려 오는 것이라 developer가 선택한 결과가 아니다.
 
-### 부수 효과 — reviewer·researcher
+### 부수 효과 — code-reviewer·researcher
 
-`investigate`는 developer 외에 **researcher·reviewer도** 받고 있다
+`investigate`는 developer 외에 **researcher·code-reviewer도** 받고 있다
 (`GSTACK_SKILL_SETS`). 이 둘은 `systematic-debugging`이 없으므로 함께 빼면
 디버깅 지침이 0이 된다.
 
-- **reviewer**: `verification-before-completion` + `review` + `qa`가 있어
+- **code-reviewer**: `verification-before-completion` + `review` + `qa`가 있어
   자기 역할(검증)은 충족된다. 근본 원인 추적은 developer 몫이므로 빼도 무방
 - **researcher**: 웹 조사가 주 업무라 원래 죽은 무게에 가깝다. 빼는 쪽이 맞다
 
@@ -249,7 +249,7 @@ caveman `"*"` 배포에 딸려 오는 것이라 developer가 선택한 결과가
 | 역할       | 현재                                                | 권고                                            |
 | ---------- | --------------------------------------------------- | ----------------------------------------------- |
 | developer  | `investigate` + `systematic-debugging` (+caveman 6종) | **`systematic-debugging`만** — `investigate` 제거 |
-| reviewer   | `investigate` + `verification-before-completion`    | `investigate` 제거                              |
+| code-reviewer   | `investigate` + `verification-before-completion`    | `investigate` 제거                              |
 | researcher | `investigate`                                       | `investigate` 제거                              |
 
 적용 지점은 `setup-team.sh`의 `GSTACK_SKILL_SETS`에서 `investigate` 3개를
@@ -270,5 +270,5 @@ caveman `"*"` 배포에 딸려 오는 것이라 developer가 선택한 결과가
 | ecc 개별 스킬 편입               | **추가 안 함 (확정).** §4 권고 A·B 모두 기각                               |
 | 이름 충돌                        | 없음                                                                       |
 | 기능 중복                        | 10개 영역에서 중복, 대부분 현재 스킬이 우세하거나 대등                     |
-| **조치 항목**                    | **`GSTACK_SKILL_SETS`에서 `investigate` 제거** (developer·reviewer·researcher) |
+| **조치 항목**                    | **`GSTACK_SKILL_SETS`에서 `investigate` 제거** (developer·code-reviewer·researcher) |
 | 유지                             | `systematic-debugging`(developer), `investigate-first`(caveman 부수)        |
