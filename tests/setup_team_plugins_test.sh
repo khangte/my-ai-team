@@ -426,6 +426,13 @@ tmux() {
             [[ "${4:-}" != "cd "* ]] || printf '%s' "$4" > "$test_dir/sent_cmd"
             if [ -n "${after_enter:-}" ] && [[ " $* " == *" Enter "* ]]; then
                 printf '%s\n' "$after_enter" > "$screen_file"
+                unset after_enter
+            elif [[ " $* " == *" -l /hooks "* ]]; then
+                printf '  › /hooks\n' > "$screen_file"
+            elif [[ " $* " == *" Enter "* ]] && grep -q '/hooks' "$screen_file"; then
+                printf 'Lifecycle hooks from config\n' > "$screen_file"
+            elif [[ " $* " == *" Escape "* ]]; then
+                printf 'Ask Codex to do anything\n' > "$screen_file"
             fi
             ;;
     esac
@@ -676,9 +683,14 @@ tmux() {
         capture-pane)
             echo "$n" > "$st.n"
             case "$(cat "$st.phase")" in
-                flash) [ "$n" -lt 2 ] || printf '  Folder access\n  Trust this folder? Codex can read,\n› 1. Trust and continue\n  2. Quit\n' > "$screen_file"; [ "$n" -lt 2 ] || echo trust > "$st.phase" ;;
+                flash) [ "$n" -lt 2 ] || printf '  Folder access\n› 1. Trust and continue\n  2. Quit\n' > "$screen_file"; [ "$n" -lt 2 ] || echo trust > "$st.phase" ;;
                 booting) [ "$n" -lt 3 ] || { printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase"; echo 0 > "$st.n"; [ -z "${trust_dialog:-}" ] || echo flash > "$st.phase"; } ;;
-                typed) [ "$n" -lt 2 ] || { printf 'Ask Codex to do anything\n› /hooks\n' > "$screen_file"; echo shown > "$st.phase"; echo 0 > "$st.n"; } ;;
+                typed) if [ -n "${late_trust:-}" ] && [ ! -e "$st.trust_accepted" ]; then
+                    printf '  › 1. Trust and continue\n  2. Back\n' > "$screen_file"
+                    echo trust > "$st.phase"
+                else
+                    [  "$n" -lt 2 ] || { printf 'Ask Codex to do anything\n› /hooks\n' > "$screen_file"; echo shown > "$st.phase"; echo 0 > "$st.n"; }
+                fi ;;
                 entered) [ "$n" -lt 2 ] || { [ -n "${menu_never:-}" ] || printf 'Hooks\nLifecycle hooks from config\n' > "$screen_file"; echo menu > "$st.phase"; echo 0 > "$st.n"; } ;;
             esac
             cat "$screen_file" ;;
@@ -688,7 +700,7 @@ tmux() {
                 *"-l /hooks"*) [ "$(cat "$st.phase")" != trust ] || echo "hooks_in_trust_dialog" >> "$st.bad"; echo typed > "$st.phase"; echo 0 > "$st.n" ;;
                 *" Enter") if [ "$(cat "$st.phase")" = trust ]; then printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase"; touch "$st.trust_accepted"; elif [ "$(cat "$st.phase")" = shown ]; then echo entered > "$st.phase"; echo 0 > "$st.n"; else echo "enter_early:$(cat "$st.phase")" >> "$st.bad"; fi ;;
                 *"-l t") [ "$(cat "$st.phase")" = menu ] && touch "$st.trusted" || echo "t_early:$(cat "$st.phase")" >> "$st.bad" ;;
-                *" C-u") touch "$st.cleared_input" ;;
+                *" Escape") printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase" ;;
             esac ;;
     esac
 }
@@ -709,10 +721,13 @@ trust_dialog=1 run_stateful || fail '신뢰 대화상자 기동 실패'
 [ ! -e "$st.bad" ] || fail "신뢰 대화상자 처리 중 키 오류: $(cat "$st.bad")"
 [ -e "$st.trusted" ] || fail '신뢰 대화상자 이후 훅 신뢰 누락'
 
-menu_never=1 run_stateful || fail '메뉴 미개방 시 기동 자체가 실패'
+late_trust=1 run_stateful || fail '늦게 뜬 폴더 신뢰 대화상자 처리 실패'
+[ -e "$st.trust_accepted" ] && [ -e "$st.trusted" ] || fail '늦은 폴더 신뢰 이후 /hooks 재시도 누락'
+[ ! -e "$st.bad" ] || fail "늦은 신뢰 대화상자 처리 중 키 오류: $(cat "$st.bad")"
+
+if menu_never=1 run_stateful; then fail '메뉴 미개방이 기동 성공으로 처리됨'; fi
 [ ! -e "$st.trusted" ] || fail '메뉴가 안 열렸는데 t 전송'
-[ -e "$st.cleared_input" ] || fail '메뉴 미개방 시 입력줄 정리 누락'
-grep -q '훅 신뢰를 건너뜁니다' "$st.err" || fail '훅 신뢰 실패 경고 누락'
+grep -q '/hooks 메뉴 처리와 입력 화면 복귀를 확인하지 못했습니다' "$st.err" || fail '훅 신뢰 실패 경고 누락'
 
 # ── 공통 지침 병합: 사용자 내용 보존, 재실행은 블록만 갱신 ─────────
 (

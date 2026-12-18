@@ -782,43 +782,59 @@ start_codex_in_pane() {
     tmux send-keys -t "$pane" \
         "cd $(shell_quote "$work_dir") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
 
-    # 프로젝트 신뢰 대화상자 또는 입력 화면을 기다린다. 둘 다 없으면 실패한다.
-    local trust_pattern="Do you trust the contents\|Trust this folder?"
-    wait_for_pane "$pane" "$trust_pattern\|Ask Codex to do anything" 30 || {
-        echo -e "${RED}⚠️  Codex 준비 화면을 확인하지 못했습니다 (30초 초과)${NC}" >&2
-        return 1
-    }
-    # Codex는 입력 화면을 잠깐 그린 뒤 신뢰 대화상자로 바꾸므로, 입력 화면이 보여도 대화상자를 잠시 더 기다린다.
-    if wait_for_pane "$pane" "$trust_pattern" 3; then
-        tmux send-keys -t "$pane" Enter
-        sleep 1
-        wait_for_pane "$pane" "Ask Codex to do anything" 30 || {
-            echo -e "${RED}⚠️  Codex 신뢰 확인 후 입력 프롬프트가 뜨지 않았습니다 (30초 초과)${NC}" >&2
-            return 1
-        }
-    fi
+    # 낮은 파인에서는 대화상자 제목이 잘려도 신뢰 선택지가 남는다.
+    local trust_pattern='Do you trust the contents\|Trust this folder?\|1\. Trust and continue'
+    local ready_pattern='Ask Codex to do anything'
+    local hooks_pattern='^[[:space:]]*› /hooks'
+    local menu_pattern='Lifecycle hooks from\|t trust all'
+    local screen hooks_try
 
-    # 우회 플래그만으로 활성화되지 않는 로컬 훅을 준비 완료 후 /hooks에서 신뢰한다.
-    tmux send-keys -t "$pane" -l "/hooks"
-    # 입력줄에 /hooks가 보이고 실제 훅 메뉴가 열린 뒤에만 신뢰("t")를 보낸다.
-    # 고정 sleep은 느린 기동에서 키를 흘려 입력줄에 "/hookst"를 남긴다.
-    if wait_for_pane "$pane" "^› /hooks" 10; then
-        tmux send-keys -t "$pane" Enter
-        if wait_for_pane "$pane" "Lifecycle hooks from" 10; then
-            tmux send-keys -t "$pane" -l "t"
-            sleep 1
-            tmux send-keys -t "$pane" Escape
-        else
-            echo -e "${RED}⚠️  /hooks 메뉴가 열리지 않아 훅 신뢰를 건너뜁니다: $pane${NC}" >&2
-            tmux send-keys -t "$pane" C-u
-        fi
-    else
-        echo -e "${RED}⚠️  /hooks 입력이 화면에 보이지 않아 훅 신뢰를 건너뜁니다: $pane${NC}" >&2
-        tmux send-keys -t "$pane" C-u
+    if ! wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 30; then
+        echo -e "${RED}⚠️  Codex 준비 화면을 확인하지 못했습니다 (30초 초과): $pane${NC}" >&2
+        return 1
     fi
-    # 고정 3초 대신 입력 화면 복귀를 기다린다. 보이지 않아도 기동은 성공으로 둔다.
-    wait_for_pane "$pane" "Ask Codex to do anything" 3 || true
-    return 0
+    # Codex가 입력 화면을 먼저 그린 뒤 신뢰 대화상자를 띄울 수 있다.
+    wait_for_pane "$pane" "$trust_pattern" 3 || true
+
+    for hooks_try in 1 2 3; do
+        screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+        if grep -q "$trust_pattern" <<< "$screen"; then
+            tmux send-keys -t "$pane" Enter || return 1
+            if ! wait_for_pane "$pane" "$ready_pattern" 10; then
+                echo -e "${RED}⚠️  Codex 폴더 신뢰 확인 후 입력 화면이 뜨지 않았습니다: $pane${NC}" >&2
+                return 1
+            fi
+        fi
+
+        tmux send-keys -t "$pane" C-u
+        tmux send-keys -t "$pane" -l "/hooks"
+        wait_for_pane "$pane" "$trust_pattern\|$hooks_pattern" 5 || continue
+        screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+        grep -q "$trust_pattern" <<< "$screen" && continue
+        grep -q "$hooks_pattern" <<< "$screen" || continue
+
+        tmux send-keys -t "$pane" Enter
+        wait_for_pane "$pane" "$trust_pattern\|$menu_pattern" 10 || break
+        screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+        grep -q "$trust_pattern" <<< "$screen" && continue
+        grep -q "$menu_pattern" <<< "$screen" || break
+
+        tmux send-keys -t "$pane" -l "t" || return 1
+        sleep 1
+        tmux send-keys -t "$pane" Escape || return 1
+        if wait_for_pane "$pane" "$ready_pattern" 3; then
+            screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+            if ! grep -q "$trust_pattern\|$menu_pattern" <<< "$screen"; then
+                return 0
+            fi
+        fi
+        break
+    done
+
+    echo -e "${RED}⚠️  Codex /hooks 메뉴 처리와 입력 화면 복귀를 확인하지 못했습니다: $pane${NC}" >&2
+    echo "     파인 크기 $(tmux display -p -t "$pane" '#{pane_height}x#{pane_width}'), 화면 마지막 줄:" >&2
+    tmux capture-pane -t "$pane" -p 2>/dev/null | grep -v '^[[:space:]]*$' | tail -8 | sed 's/^/     | /' >&2
+    return 1
 }
 
 # ── 공통 (Claude·Codex) — 사전 요구사항 확인 ───────────────
@@ -1498,7 +1514,7 @@ echo "  ✅ 레이아웃 구성 완료 (${PANE_COUNT} panes)"
 fi
 
 # ── 공통 (Claude·Codex) — 에이전트 자동 실행 ──────────────
-step "공통 (Claude·Codex) — 파인별 에이전트 실행 중 (${used_agents_list})... (병렬, 최대 1분)"
+step "공통 (Claude·Codex) — 파인별 에이전트 실행 중 (${used_agents_list})... (병렬)"
 
 # codex의 --add-dir는 존재하는 경로만 받는다. say의 lazy mkdir은
 # codex sandbox(workspace-write) 안에서 막히므로 파인 기동 전에 미리 만든다.
