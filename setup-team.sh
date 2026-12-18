@@ -75,11 +75,26 @@ fi
 
 # ── 역할 하나 재기동(선택, bin/team restart-role) ─────────────
 # TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비·재기동한다.
-# 아래 준비·기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다. lead 팀원 표는 전체 명단을 쓴다.
+# 아래 준비·기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다. team-lead 팀원 표는 전체 명단을 쓴다.
 TEAM_MEMBER_NAMES=("${MEMBER_NAMES[@]}")
-# lead는 필수이며 첫 행(0번 파인)에만 둔다. say의 lead 주소·보고·커밋 권한이 이 파인에 묶인다.
-if [ "${TEAM_MEMBER_NAMES[0]}" != lead ] || printf '%s\n' "${TEAM_MEMBER_NAMES[@]:1}" | grep -qx lead; then
-    echo -e "${RED}❌ lead는 필수이며 첫 행(0번 파인)에만 둘 수 있습니다. $members_file을 확인하세요.${NC}" >&2
+# 개명 전 역할 이름은 지침·플러그인·인계 표를 찾지 못한 채 뜨므로 막고, 남은 사용자 지침 파일은 새 이름으로 옮기도록 알린다.
+declare -A RENAMED_ROLES=([lead]=team-lead [writer]=tech-writer [verifier]=doc-verifier [reviewer]=code-reviewer
+    [uiux]=uiux-designer [frontend]=frontend-developer [backend]=backend-developer)
+old_roles=""
+for old in "${!RENAMED_ROLES[@]}"; do
+    printf '%s\n' "${MEMBER_NAMES[@]}" | grep -qxF "$old" && old_roles+=" $old→${RENAMED_ROLES[$old]}"
+    for old_file in "team/roles/$old.md" "team/$old.md"; do
+        [ ! -f "$PROJECT_DIR/$old_file" ] ||
+            echo -e "${YELLOW}⚠️  $old_file은 더 이상 읽지 않습니다. ${old_file%/*}/${RENAMED_ROLES[$old]}.md로 이름을 바꾸세요.${NC}" >&2
+    done
+done
+if [ -n "$old_roles" ]; then
+    echo -e "${RED}❌ 역할 이름이 바뀌었습니다:${old_roles}. $members_file의 역할 이름을 바꾸세요.${NC}" >&2
+    exit 1
+fi
+# team-lead는 필수이며 첫 행(0번 파인)에만 둔다. say의 team-lead 주소·보고·커밋 권한이 이 파인에 묶인다.
+if [ "${TEAM_MEMBER_NAMES[0]}" != team-lead ] || printf '%s\n' "${TEAM_MEMBER_NAMES[@]:1}" | grep -qx team-lead; then
+    echo -e "${RED}❌ team-lead는 필수이며 첫 행(0번 파인)에만 둘 수 있습니다. $members_file을 확인하세요.${NC}" >&2
     exit 1
 fi
 RESTART_ROLE="${TEAM_RESTART_ROLE:-}"
@@ -234,7 +249,7 @@ codex_plugin_cache() {
 
 # ── 유틸: Stop 시점 종료 신호 커맨드 조립 (Claude·Codex 공용) ──
 stop_hook_cmd_for_role() {
-    # lead 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
+    # team-lead 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
     local role="$1" pane_id="$2" state_key="$3"
     # watcher가 종료돼도 입력창 준비 후 tmux 서버가 큐를 다시 가동한다.
     local drain_inner
@@ -248,7 +263,7 @@ stop_hook_cmd_for_role() {
     RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
     # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
     STOP_DRAIN_CMD="$drain_cmd"
-    if [ "$role" = lead ]; then
+    if [ "$role" = team-lead ]; then
         STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
     else
         # 보고 마커는 턴마다 소비한다.
@@ -257,7 +272,7 @@ stop_hook_cmd_for_role() {
         local marker="$REPORT_STATE_DIR/${state_key}"
         # 잘못된 값이 훅 전체의 구문 오류가 되지 않도록 숫자만 받는다.
         local max_age="${STOP_CHILD_MAX_AGE:-600}"; [[ "$max_age" =~ ^[0-9]+$ ]] || max_age=600
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
+        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:team-lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
     fi
 }
 
@@ -458,7 +473,7 @@ handoff_rows() {
     # 사용법: handoff_rows <인계 표 파일> <역할> <"공백으로 구분한 팀 명단">
     # 제목 줄을 빼고 표 밖 줄은 그대로, 표는 머리 두 줄과 남는 행만 출력한다.
     # 발신·수신 칸(역할을 /로 나열, *는 누구나)에서 팀에 없는 역할을 지우고, 한 칸이라도 비면 행을 버린다.
-    # lead는 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
+    # team-lead는 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
     awk -F'|' -v role="$2" -v team=" $3 " '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         function keep(cell,   n, i, a, out) {
@@ -475,14 +490,14 @@ handoff_rows() {
         {
             from = keep(trim($3)); to = keep(trim($4))
             if (from == "" || to == "") next
-            if (role != "lead" && !has(from) && !has(to)) next
+            if (role != "team-lead" && !has(from) && !has(to)) next
             print "| " trim($2) " | " from " | " to " | " trim($5) " |"
         }' "$1"
 }
 
 role_prompt_content() {
     # 사용법: role_prompt_content <역할 지침 파일> <역할> <작업 디렉터리>
-    # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 lead 팀원 표를 붙여 출력한다.
+    # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 team-lead 팀원 표를 붙여 출력한다.
     local file="$1" role="$2" work_dir="$3" content m names=("${MEMBER_NAMES[@]}")
     # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
     [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
@@ -506,10 +521,10 @@ role_prompt_content() {
         content+=$'\n\n'"## 인계 (자동 생성)"$'\n\n'"현재 팀: $(IFS=,; printf '%s' "${names[*]}" | sed 's/,/, /g')"$'\n\n'
         content+="$(handoff_rows "$handoffs" "$role" "${names[*]}")"
     fi
-    if [ "$role" = lead ]; then
+    if [ "$role" = team-lead ]; then
         content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
         for ((m = 0; m < ${#names[@]}; m++)); do
-            [ "${names[$m]}" != lead ] || continue
+            [ "${names[$m]}" != team-lead ] || continue
             content+=$'\n'"| ${names[$m]} | say ${names[$m]} \"...\" |"
         done
     fi
@@ -520,7 +535,7 @@ role_path() {
     # 사용법: role_path <역할>
     # 0번 파인이 아닌 역할은 커밋을 막는 git 래퍼(bin/guard)를 PATH 앞에 둔다.
     local path="${TEAM_PATH:-$PATH}"
-    [ "$1" = lead ] || path="$BIN_DIR/guard:$path"
+    [ "$1" = team-lead ] || path="$BIN_DIR/guard:$path"
     printf '%s' "$path"
 }
 
@@ -602,15 +617,15 @@ settings = {
         "PreToolUse": [hook("rtk hook claude", "Bash")] + tool_log,
         "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"]), hook(env["SETTINGS_RECEIPT_CMD"])],
         "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])],
-        # API 오류·한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 lead에 미보고 신호가 간다.
+        # API 오류·한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 team-lead에 미보고 신호가 간다.
         "StopFailure": [hook(env["SETTINGS_STOP_CMD"])],
         },
     }
 if env["SETTINGS_PLAYWRIGHT"]:
     settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
     settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
-# lead의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
-if env["SETTINGS_ROLE"] == "lead":
+# team-lead의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
+if env["SETTINGS_ROLE"] == "team-lead":
     settings["permissions"] = {"deny": ["Bash(tmux send-keys:*)"]}
 enabled = {}
 marketplaces = {}
@@ -994,6 +1009,19 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
                 mkdir -p "$(dirname "$git_exclude")"
                 grep -qxF "/.$agent_provider/agents/${f##*/}" "$git_exclude" 2>/dev/null || printf '/.%s/agents/%s\n' "$agent_provider" "${f##*/}" >> "$git_exclude"
             }
+        done
+        # 통합·개명 이전에 배포한 정의는 복사 당시 내용과 일치할 때만 제거한다.
+        case "$agent_provider" in
+            claude) agent_replacements=(test-runner.md:test-engineer.md test-writer.md:test-engineer.md browser-checker.md:web-qa.md) ;;
+            codex) agent_replacements=(visual-reviewer.toml:design-qa.toml) ;;
+        esac
+        for replacement in "${agent_replacements[@]}"; do
+            old_agent="${replacement%%:*}" new_agent="${replacement#*:}"
+            [[ $'\n'$agents_owned_new == *$'\n'"$new_agent "* ]] || continue
+            old_agent_file="$PROJECT_DIR/.$agent_provider/agents/$old_agent"
+            [ -f "$old_agent_file" ] && [ ! -L "$old_agent_file" ] || continue
+            grep -qxF "$old_agent $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
+            rm -- "$old_agent_file"
         done
         printf '%s' "$agents_owned_new" > "$agents_owned"
     done
