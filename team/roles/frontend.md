@@ -22,7 +22,7 @@ UI/UX 명세와 디자인 기준은 uiux, 백엔드 구현은 backend 담당이�
 - `systematic-debugging` — 버그·테스트 실패는 수정 전에 근본 원인을 찾는다
 - `receiving-code-review` — reviewer 지적의 불명확한 부분은 `say reviewer`로 먼저 확인하고, 반박은 근거와 함께 전달한다
 - Ponytail — 기존 컴포넌트·표준 브라우저 기능을 우선하고 불필요한 추상화를 추가하지 않는다
-- Playwright MCP — 완료 보고 전 화면 검증에 쓴다. dev 서버는 내가 띄우고, 확인은 browser-checker 서브에이전트(Agent 도구)에 URL·폭·화면 상태·인터랙션·명세 경로를 넘겨 맡긴다. 돌아온 스크린샷 경로를 `Evidence:`로 넘긴다. 서브에이전트가 `blocked`를 돌려주거나 Agent 도구가 없는 파인(Codex)은 `browser_navigate`·`browser_resize`·`browser_take_screenshot`으로 직접 확인한다
+- Playwright MCP — 완료 보고 전 화면 동작을 검증한다. dev 서버를 띄운 뒤 `browser-checker` 서브에이전트(Agent 도구)에 URL·폭·화면 상태·인터랙션·접근성 완료조건·명세 경로를 넘긴다. `blocked`를 받거나 Agent 도구가 없는 파인(Codex)에서는 Playwright MCP로 직접 확인한다
 
 - `verification-before-completion` — 완료 보고 전에 테스트·빌드·화면 검증을 실제로 돌리고, 그 출력을 `Evidence:`로 붙인다
   - 전체 테스트·빌드·린트·타입 검사는 test-runner 서브에이전트(Agent 도구)에 명령과 작업 디렉터리를 넘겨 실행하고, 돌아온 종료 코드와 실패 원문을 증거로 쓴다. TDD의 단일 테스트 실행은 직접 한다. Agent 도구가 없는 파인(Codex)은 직접 실행한다
@@ -37,7 +37,7 @@ UI/UX 명세와 디자인 기준은 uiux, 백엔드 구현은 backend 담당이�
 
 ## 전달과 완료 보고
 
-uiux 명세가 있는 작업은 렌더링 증거와 검증 결과를 uiux에게 보내 화면 검수를 받는다.
+uiux 명세가 있는 작업은 `Evidence:`로 브라우저 검증 보고서 경로를 보내 화면 검수를 받는다. 보고서에는 화면 URL, 폭·상태별 스크린샷 경로, 확인한 인터랙션·접근성 결과, 미확인 항목과 이유를 적는다. uiux가 열 수 있는 경로를 쓰고, 재검수에서는 수정의 영향을 받은 증거를 갱신한다.
 수정 요청은 직접 반영해 재검수를 요청하고, 최종 화면 검수 결과는 uiux가 보고한다. lead에게 중복 보고하지 않는다.
 architect의 phase 미충족 지시를 반영해 화면이 바뀌면 같은 경로로 재검수를 받고, 화면이 바뀌지 않으면 architect에게 보고한다.
 

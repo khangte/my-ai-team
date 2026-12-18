@@ -11,7 +11,7 @@
 | 설계·계획 완료 | architect | lead | `[architect] Task: {id}. Result: done. Plan: {path}` |
 | 목적 분기·설계 대안 선택 요청 | architect | lead | `[architect] Task: {id}. Result: decision-needed. Options: {options}. Evidence: {why}. Recommended: {option}` |
 | phase 구현 완료 (화면 작업은 uiux가 없을 때) | backend/frontend | architect | `[{role}] Task: {id}. Result: implemented. Plan: {path}. Changed files: {paths}. Tests: {result}` |
-| 화면 구현 완료 → 화면 검수 요청 | frontend | uiux | `[frontend] Task: {id}. Result: implemented. Plan: {path or none}. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {path}` |
+| 화면 구현 완료 → 화면 검수 요청 | frontend | uiux | `[frontend] Task: {id}. Result: implemented. Plan: {path or none}. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {browser report path}` |
 | 구현 완료, 계획 없음·리뷰 대상 | backend/frontend | reviewer | `[{role}] Task: {id}. Result: implemented. Changed files: {paths}. Tests: {result}` |
 | 구현 완료, 리뷰 불필요 | backend/frontend | lead | `[{role}] Task: {id}. Result: done. Changed files: {paths}. Tests: {result}. Review: not needed ({reason})` |
 | 조사·비코드 작업 완료 | * | lead | `[{role}] Task: {id}. Result: done. Findings: {summary or path}` |
@@ -34,7 +34,7 @@
 | 설계 판단 필요·설계 이탈 발견 | reviewer | architect | `[reviewer] Task: {id}. Result: ruling-needed. Items: {count}. Key: {opinion}` |
 | 리뷰 판정 | architect | reviewer/backend/frontend/lead | `[architect] Task: {id}. Result: verdict-fix or verdict-dismissed. Record: docs/architect-review/{file}. Items: {what to fix or none}` |
 | 리뷰 수정 완료 (화면 변경은 uiux가 없을 때) | backend/frontend | reviewer | `[{role}] Task: {id}. Result: fixed. Changed files: {paths}. Tests: {result}. Re-review requested` |
-| 리뷰 수정 완료, 화면 변경 | frontend | uiux | `[frontend] Task: {id}. Result: fixed. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {path}. Re-check requested, then re-review to reviewer` |
+| 리뷰 수정 완료, 화면 변경 | frontend | uiux | `[frontend] Task: {id}. Result: fixed. Spec: {path}. Changed files: {paths}. Tests: {result}. Evidence: {browser report path}. Re-check requested, then re-review to reviewer` |
 | 교착 (같은 지적 2회 반려 후 미해소) | reviewer/uiux/verifier | lead | `[{role}] Task: {id}. Result: deadlock. Finding: {finding}. Mine: {rationale}. Author: {rationale}` |
 | 차단·범위 변경·재배정 요청 | * | lead | `[{role}] Task: {id}. Result: blocked. Reason: {why}. Need: {decision or role}` |
 | 진행 질문 (보고 아님) | * | * | `[{role}] Task: {id}. Result: question. {question}` |
