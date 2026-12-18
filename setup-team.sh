@@ -186,6 +186,20 @@ role_in() {
     [ "$1" = "*" ] || [[ " $1 " == *" $2 "* ]]
 }
 
+provider_plugin_roles() {
+    # 사용법: provider_plugin_roles <claude|codex> <plugin@marketplace>
+    # 플러그인 배정 역할 중 그 공급자로 기동하는 역할만 공백 구분으로 출력한다.
+    local provider="$1" i roles out=""
+    local -n plugin_roles="${provider^^}_PLUGIN_ROLES"
+    roles="${plugin_roles[$2]:-}"
+    for ((i = 0; i < PANE_COUNT; i++)); do
+        if [ "${MEMBER_AGENTS[$i]}" = "$provider" ] && role_in "$roles" "${MEMBER_NAMES[$i]}"; then
+            out+=" ${MEMBER_NAMES[$i]}"
+        fi
+    done
+    printf '%s' "${out# }"
+}
+
 provider_plugin_needed() {
     # 사용법: provider_plugin_needed <claude|codex> <plugin@marketplace>
     # 그 공급자 파인이 플러그인을 활성화하거나 선택 스킬의 원본으로 쓰면 0을 반환한다.
@@ -1054,6 +1068,30 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
     done
 fi
 
+PLAYWRIGHT_BROWSER_READY=""
+ensure_playwright_browser() {
+    # 사용법: ensure_playwright_browser <claude|codex>
+    # 그 공급자 역할 중 Playwright MCP를 쓰는 역할이 있으면 기동 전에 브라우저를 받는다.
+    # 브라우저는 공급자 간 공유하므로 한 번 받았으면 다시 받지 않는다.
+    local i roles
+    case "$1" in
+        claude) roles="${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]:-}" ;;
+        codex) roles="${CODEX_PLAYWRIGHT_ROLES:-}" ;;
+    esac
+    for ((i = 0; i < ${#MEMBER_NAMES[@]}; i++)); do
+        [ "${MEMBER_AGENTS[$i]}" = "$1" ] && role_in "$roles" "${MEMBER_NAMES[$i]}" && break
+    done
+    [ "$i" -lt "${#MEMBER_NAMES[@]}" ] || return 0
+    if [ -n "$PLAYWRIGHT_BROWSER_READY" ]; then
+        echo "  ℹ️  Playwright 브라우저 이미 준비됨"
+    elif npx -y @playwright/mcp@latest install-browser chrome-for-testing >/dev/null 2>&1; then
+        PLAYWRIGHT_BROWSER_READY=1
+        echo "  ✅  Playwright 브라우저 준비됨"
+    else
+        echo -e "${YELLOW}  ⚠️  Playwright 브라우저 설치 실패 (수동 확인: npx -y @playwright/mcp@latest install-browser chrome-for-testing)${NC}"
+    fi
+}
+
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
 
 # ── Claude — rtk 훅 초기화 ─────────────────────────────────
@@ -1068,11 +1106,9 @@ else
     echo -e "  ${YELLOW}   확인: rtk init --show${NC}"
 fi
 
-
-# ── Claude — 필요한 플러그인 설치 ────────────────────────────
+# ── Claude — 필요한 plugin·skill 설치 ────────────────────────────
 # 역할별 활성화는 실행 시 --settings로 전달한다. 전역 설정은 바꾸지 않는다.
-step "Claude — 필요한 플러그인·gstack 설치..."
-
+step "Claude — 필요한 plugin·skill 설치..."
 
 install_claude_plugins() {
     # 설치된 것은 표시만 하고 필요한 미설치 플러그인과 마켓플레이스만 추가한다.
@@ -1081,9 +1117,15 @@ install_claude_plugins() {
         mapfile -t keys < <(printf '%s\n' "${!CLAUDE_PLUGIN_ROLES[@]}" | sort)
     fi
     for key in "${keys[@]}"; do
-        roles_label="${CLAUDE_PLUGIN_ROLES[$key]:-(설치만)}"
+        # 배정 역할 중 Claude로 기동하는 역할만 표시한다. 배정이 없으면 설치만 하는 플러그인이다.
+        roles_label="(설치만)"
+        [ -z "${CLAUDE_PLUGIN_ROLES[$key]:-}" ] || roles_label="$(provider_plugin_roles claude "$key")"
         if claude_plugin_dir "$key" >/dev/null; then
-            echo "  ℹ️  $key 이미 설치됨 → $roles_label"
+            if [ -n "$roles_label" ]; then
+                echo "  ℹ️  $key 이미 설치됨 → $roles_label"
+            else
+                echo "  ℹ️  $key 이미 설치됨 (Claude 역할에 필요 없음)"
+            fi
         elif provider_plugin_needed claude "$key"; then
             to_install+=("$key")
         else
@@ -1106,7 +1148,8 @@ install_claude_plugins() {
     # 전역 세션에 영향을 주는 plugin enable 대신 역할별 실행 설정으로 활성화한다.
     for key in "${to_install[@]}"; do
         if out="$(claude plugin install "$key" 2>&1)"; then
-            echo "  ✅  $key 새로 설치됨 → ${CLAUDE_PLUGIN_ROLES[$key]:-(설치만)}"
+            roles_label="$(provider_plugin_roles claude "$key")"
+            echo "  ✅  $key 새로 설치됨 → ${roles_label:-(설치만)}"
         else
             echo -e "${YELLOW}  ⚠️  $key 설치 실패 (수동 확인: claude plugin install $key)${NC}"
         fi
@@ -1114,23 +1157,7 @@ install_claude_plugins() {
 }
 install_claude_plugins
 
-ensure_playwright_browser() {
-    # Playwright MCP를 쓰는 역할이 있으면 기동 전에 브라우저를 받는다. 이미 있으면 바로 끝난다.
-    local i needed=false
-    for ((i = 0; i < ${#MEMBER_NAMES[@]}; i++)); do
-        case "${MEMBER_AGENTS[$i]}" in
-            claude) role_in "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]:-}" "${MEMBER_NAMES[$i]}" && needed=true ;;
-            codex)  role_in "${CODEX_PLAYWRIGHT_ROLES:-}" "${MEMBER_NAMES[$i]}" && needed=true ;;
-        esac
-    done
-    [ "$needed" = true ] || return 0
-    if npx -y @playwright/mcp@latest install-browser chrome-for-testing >/dev/null 2>&1; then
-        echo "  ✅  Playwright 브라우저 준비됨"
-    else
-        echo -e "${YELLOW}  ⚠️  Playwright 브라우저 설치 실패 (수동 확인: npx -y @playwright/mcp@latest install-browser chrome-for-testing)${NC}"
-    fi
-}
-ensure_playwright_browser
+ensure_playwright_browser claude
 
 GSTACK_DIR="$HOME/.claude/skills/gstack"
 
@@ -1138,16 +1165,16 @@ install_claude_gstack() {
     # gstack 스킬을 배정받은 Claude 역할이 있으면 공식 위치에 공식 setup으로 설치한다.
     # 이미 설치돼 있으면 건드리지 않는다. 갱신은 gstack 자체 업데이트(/gstack-upgrade)가 맡는다.
     # ponytail: clone 후 setup이 실패한 설치본도 다음 실행에서 설치됨으로 본다. 수동 재실행을 안내한다.
-    local i needed=false
+    local i roles=""
     for ((i = 0; i < PANE_COUNT; i++)); do
         if [ "${MEMBER_AGENTS[$i]}" = claude ] && [ -n "${CLAUDE_GSTACK_SKILL_SETS[${MEMBER_NAMES[$i]}]:-}" ]; then
-            needed=true
-            break
+            roles+=" ${MEMBER_NAMES[$i]}"
         fi
     done
-    [ "$needed" = true ] || return 0
+    roles="${roles# }"
+    [ -n "$roles" ] || return 0
     if [ -x "$GSTACK_DIR/setup" ]; then
-        echo "  ℹ️  gstack 이미 설치됨 ($GSTACK_DIR)"
+        echo "  ℹ️  gstack 이미 설치됨 → $roles"
         return 0
     fi
     if ! command -v bun >/dev/null; then
@@ -1157,7 +1184,7 @@ install_claude_gstack() {
     git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$GSTACK_DIR" -q || return 1
     # 비대화형 setup은 질문 없이 기본값을 쓴다. 등록되는 전역 훅은 팀 파인(--setting-sources project)에 로드되지 않는다.
     if (cd "$GSTACK_DIR" && timeout 600 ./setup --host claude </dev/null); then
-        echo -e "  ${GREEN}✅ gstack 설치 완료${NC}"
+        echo "  ✅  gstack 새로 설치됨 → $roles"
     else
         echo -e "${YELLOW}  ⚠️  gstack setup 실패 또는 timeout (수동 확인: cd $GSTACK_DIR && ./setup --host claude)${NC}" >&2
         return 1
@@ -1216,8 +1243,8 @@ fi
 
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
 
-# ── Codex — 필요한 플러그인 설치 ──────────────────────────────────
-step "Codex — 필요한 플러그인 설치..."
+# ── Codex — 필요한 plugin·skill 설치 ──────────────────────────────────
+step "Codex — 필요한 plugin·skill 설치..."
 
 base_codex_home="${CODEX_HOME:-$HOME/.codex}"
 codex_assets_home="$TEAM_SKILLS_ROOT/_assets/codex-home"
@@ -1378,11 +1405,13 @@ codex_gstack_skills() {
 }
 
 prepare_codex_gstack() {
-    local i skill needed=() missing=false
+    local i skill needed=() missing=false roles=""
     for ((i = 0; i < PANE_COUNT; i++)); do
         [ "${MEMBER_AGENTS[$i]}" = codex ] || continue
+        [ -z "$(codex_gstack_skills "${MEMBER_NAMES[$i]}")" ] || roles+=" ${MEMBER_NAMES[$i]}"
         mapfile -t -O "${#needed[@]}" needed < <(codex_gstack_skills "${MEMBER_NAMES[$i]}")
     done
+    roles="${roles# }"
     [ "${#needed[@]}" -gt 0 ] || return 0
 
     local root="$TEAM_SKILLS_ROOT/_assets/gstack"
@@ -1390,7 +1419,10 @@ prepare_codex_gstack() {
     for skill in "${needed[@]}"; do
         [ -f "$install_home/skills/$skill/SKILL.md" ] || missing=true
     done
-    [ "$missing" = true ] || return 0
+    if [ "$missing" != true ]; then
+        echo "  ℹ️  gstack 이미 설치됨 → $roles"
+        return 0
+    fi
     # 기본 설치는 Core 팩만 깐다. 배정 스킬을 --include로 지정해야 diagram·health 등 선택 팩 스킬이 생긴다.
     local includes; includes="$(printf '%s\n' "${needed[@]#gstack-}" | sort -u | paste -sd,)"
     mkdir -p "$root" "$install_home" "$root/state" "$root/tmp" "$root/bun-cache" || return 1
@@ -1407,18 +1439,20 @@ prepare_codex_gstack() {
     for skill in "${needed[@]}"; do
         [ -f "$install_home/skills/$skill/SKILL.md" ] || return 1
     done
+    echo "  ✅  gstack 새로 설치됨 → $roles"
 }
 
 prepare_codex_skill_sources
-if ! prepare_codex_gstack; then
-    echo -e "${YELLOW}⚠️  Codex gstack 설치 실패. 다음 실행에서 재시도합니다.${NC}" >&2
-fi
-
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
     role="${MEMBER_NAMES[$role_index]}"
     prepare_codex_role_home "$role" "$TEAM_SKILLS_ROOT/$role/.codex-home"
 done
+ensure_playwright_browser codex
+
+if ! prepare_codex_gstack; then
+    echo -e "${YELLOW}⚠️  Codex gstack 설치 실패. 다음 실행에서 재시도합니다.${NC}" >&2
+fi
 
 # ── Codex — 런타임 준비 ──────────────────────────────────
 step "Codex — 런타임 준비 (공통 지침 병합·역할별 스킬 제한)..."

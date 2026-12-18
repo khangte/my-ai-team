@@ -30,14 +30,16 @@ SETUP
 }
 
 # 처음에는 공식 setup을 한 번 실행하고, 설치본이 있으면 다시 실행하지 않는다.
-install_claude_gstack >/dev/null
-install_claude_gstack >/dev/null
+out="$(install_claude_gstack)"
+[ "$out" = '  ✅  gstack 새로 설치됨 → team-lead backend-developer' ] || { echo "새 설치 출력 불일치: $out"; exit 1; }
+out="$(install_claude_gstack)"
+[ "$out" = '  ℹ️  gstack 이미 설치됨 → team-lead backend-developer' ] || { echo "기존 설치 출력 불일치: $out"; exit 1; }
 test "$(cat "$TEST_GSTACK_LOG")" = setup
 
 # Claude 역할에 배정이 없으면 설치하지 않는다(Codex 역할 배정은 무시).
 rm -rf "$GSTACK_DIR" "$TEST_GSTACK_LOG"
 MEMBER_AGENTS=(codex codex codex)
-install_claude_gstack
+[ -z "$(install_claude_gstack)" ] || { echo 'Claude 역할이 없는데 출력함'; exit 1; }
 test ! -e "$GSTACK_DIR"
 
 # 배정한 스킬 디렉터리만 역할 스킬 디렉터리에 링크한다.

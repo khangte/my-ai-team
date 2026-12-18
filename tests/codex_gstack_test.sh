@@ -32,8 +32,10 @@ SETUP
     chmod +x "${@: -1}/setup"
 }
 
-prepare_codex_gstack
-prepare_codex_gstack
+out="$(prepare_codex_gstack)"
+[ "$out" = '  ✅  gstack 새로 설치됨 → code-reviewer' ] || { echo "새 설치 출력 불일치: $out"; exit 1; }
+out="$(prepare_codex_gstack)"
+[ "$out" = '  ℹ️  gstack 이미 설치됨 → code-reviewer' ] || { echo "기존 설치 출력 불일치: $out"; exit 1; }
 root="$TEAM_SKILLS_ROOT/_assets/gstack"
 test "$(cat "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state|review"
 # 링크·환경 조건은 설치 결과(skills 디렉터리)로 판정한다. 별도 installed 마커는 만들어지지 않는다.
@@ -48,14 +50,15 @@ test ! -e "$TEAM_SKILLS_ROOT/$role/.codex-home/hooks.json"
 test ! -e "$TEAM_SKILLS_ROOT/team-lead/.agents/skills/gstack-spec"
 
 MEMBER_AGENTS=(claude claude claude)
-prepare_codex_gstack
+[ -z "$(prepare_codex_gstack)" ] || { echo 'Codex 역할이 없는데 출력함'; exit 1; }
 test "$(wc -l < "$TEST_GSTACK_LOG")" -eq 1
 
 # 선택 팩 스킬(diagram·health)이 빠진 기존 설치는 배정 스킬 전체를 --include로 다시 설치한다.
 MEMBER_AGENTS=(codex codex codex)
 CODEX_GSTACK_SKILL_SETS[team-lead]='diagram'
-prepare_codex_gstack
+out="$(prepare_codex_gstack)"
+[ "$out" = '  ✅  gstack 새로 설치됨 → team-lead backend-developer code-reviewer' ] || { echo "재설치 출력 불일치: $out"; exit 1; }
 test "$(tail -n 1 "$TEST_GSTACK_LOG")" = "$root/codex-home|$root/state|diagram,health,review"
 test -f "$root/codex-home/skills/gstack-diagram/SKILL.md"
-prepare_codex_gstack
+prepare_codex_gstack >/dev/null
 test "$(wc -l < "$TEST_GSTACK_LOG")" -eq 2

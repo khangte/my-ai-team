@@ -9,7 +9,7 @@ script="$repo_dir/setup-team.sh"
 bash -n "$script"
 
 source "$repo_dir/tests/lib.sh"
-load_functions plugin_skill_set provider_plugin_needed claude_plugin_dir codex_plugin_cache \
+load_functions plugin_skill_set provider_plugin_roles provider_plugin_needed claude_plugin_dir codex_plugin_cache \
     install_claude_plugins link_plugin_skills reset_generated_team_files \
     link_codex_base_assets prepare_codex_role_home codex_plugin_source \
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
@@ -64,8 +64,10 @@ claude() { printf 'claude %s\n' "$*" >> "$test_dir/claude_calls"; }
 PANE_COUNT=2 MEMBER_NAMES=(team-lead developer) MEMBER_AGENTS=(claude codex)
 : > "$test_dir/claude_calls"
 output="$(install_claude_plugins)"
-expect_in "ℹ️  ponytail@ponytail 이미 설치됨" "$output"
-expect_in "✅  serena@claude-plugins-official 새로 설치됨" "$output"
+expect_in "ℹ️  ponytail@ponytail 이미 설치됨 (Claude 역할에 필요 없음)" "$output"
+# 배정이 * 여도 Claude로 기동하는 역할만 표시한다.
+expect_in "✅  serena@claude-plugins-official 새로 설치됨 → team-lead" "$output"
+expect_in "ℹ️  superpowers@claude-plugins-official 이미 설치됨 → (설치만)" "$output"
 expect_in "✅  caveman@caveman 새로 설치됨" "$output"
 # 설치 명세의 키가 마켓플레이스만 달라도(CLI 버전차) 같은 플러그인으로 인정한다.
 expect_in "ℹ️  superpowers@claude-plugins-official 이미 설치됨" "$output"
@@ -606,24 +608,34 @@ PY
 (
     npx() { printf '%s\n' "$*" >> "$test_dir/npx_calls"; return "${NPX_RC:-0}"; }
     run_browser_step() {
-        # 사용법: run_browser_step <기대 npx 호출 수>
+        # 사용법: run_browser_step <공급자> <기대 npx 호출 수>
         : > "$test_dir/npx_calls"
-        ensure_playwright_browser > "$test_dir/browser_out"
-        [ "$(wc -l < "$test_dir/npx_calls")" -eq "$1" ] || fail "브라우저 설치 호출 수 불일치 (기대 $1)"
+        ensure_playwright_browser "$1" > "$test_dir/browser_out"
+        [ "$(wc -l < "$test_dir/npx_calls")" -eq "$2" ] || fail "브라우저 설치 호출 수 불일치 ($1, 기대 $2)"
     }
+    PLAYWRIGHT_BROWSER_READY=""
     CLAUDE_PLUGIN_ROLES=() CODEX_PLAYWRIGHT_ROLES=""
     MEMBER_NAMES=(team-lead frontend-developer) MEMBER_AGENTS=(claude claude)
-    run_browser_step 0
+    run_browser_step claude 0
     CLAUDE_PLUGIN_ROLES=([playwright@claude-plugins-official]="frontend-developer")
-    run_browser_step 1
+    run_browser_step claude 1
     expect_in 'install-browser chrome-for-testing' "$(cat "$test_dir/npx_calls")"
-    # Claude 배분만 있는 역할이 Codex로 돌면 필요 없다.
-    MEMBER_AGENTS=(claude codex)
-    run_browser_step 0
+    expect_in 'Playwright 브라우저 준비됨' "$(cat "$test_dir/browser_out")"
+    # 같은 실행에서 다른 공급자 단계는 받은 브라우저를 재사용한다.
+    CODEX_PLAYWRIGHT_ROLES="frontend-developer" MEMBER_AGENTS=(claude codex)
+    PLAYWRIGHT_BROWSER_READY=1
+    run_browser_step codex 0
+    expect_in 'Playwright 브라우저 이미 준비됨' "$(cat "$test_dir/browser_out")"
+    PLAYWRIGHT_BROWSER_READY=""
+    # Claude 배분만 있는 역할이 Codex로 돌면 Claude 단계에서는 받지 않는다.
+    CODEX_PLAYWRIGHT_ROLES=""
+    run_browser_step claude 0
+    run_browser_step codex 0
     CODEX_PLAYWRIGHT_ROLES="frontend-developer"
-    run_browser_step 1
-    NPX_RC=1
-    run_browser_step 1
+    run_browser_step claude 0
+    run_browser_step codex 1
+    NPX_RC=1 PLAYWRIGHT_BROWSER_READY=""
+    run_browser_step codex 1
     expect_in 'Playwright 브라우저 설치 실패' "$(cat "$test_dir/browser_out")"
 )
 
