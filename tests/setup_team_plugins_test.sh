@@ -54,14 +54,14 @@ declare -A CLAUDE_PLUGIN_ROLES=(
     ["superpowers@claude-plugins-official"]=""
     ["serena@claude-plugins-official"]="*"
     ["ponytail@ponytail"]="developer"
-    ["caveman@caveman"]="lead"
+    ["caveman@caveman"]="team-lead"
 )
-declare -A CLAUDE_SUPERPOWERS_SKILL_SETS=([lead]="finishing-a-development-branch" [developer]="")
+declare -A CLAUDE_SUPERPOWERS_SKILL_SETS=([team-lead]="finishing-a-development-branch" [developer]="")
 
 claude() { printf 'claude %s\n' "$*" >> "$test_dir/claude_calls"; }
 
 # developer가 Codex면 Claude의 developer 전용 ponytail은 설치된 표시만 하고 명령은 없다.
-PANE_COUNT=2 MEMBER_NAMES=(lead developer) MEMBER_AGENTS=(claude codex)
+PANE_COUNT=2 MEMBER_NAMES=(team-lead developer) MEMBER_AGENTS=(claude codex)
 : > "$test_dir/claude_calls"
 output="$(install_claude_plugins)"
 expect_in "ℹ️  ponytail@ponytail 이미 설치됨" "$output"
@@ -86,7 +86,7 @@ expect_in "marketplace add anthropics/claude-plugins-official" "$calls"
 expect_in "marketplace add JuliusBrussee/caveman" "$calls"
 expect_not_in "DietrichGebert/ponytail" "$calls"
 
-# 필요 없고 설치도 안 된 것은 건너뛴다: lead만 Claude이고 developer 전용 플러그인이 미설치.
+# 필요 없고 설치도 안 된 것은 건너뛴다: team-lead만 Claude이고 developer 전용 플러그인이 미설치.
 rm "$plugins_dir/installed_plugins.json"
 make_claude_install superpowers@anthropic-plugin-directory "$plugins_dir/cache/x/superpowers/1"
 : > "$test_dir/claude_calls"
@@ -103,7 +103,7 @@ expect_in "✅  ponytail@ponytail 새로 설치됨 → developer" "$output"
 
 # 선택 스킬 원본만 필요한 플러그인(활성화 역할 없음)도 설치 대상이다.
 provider_plugin_needed claude superpowers@claude-plugins-official || fail 'superpowers 원본 필요'
-CLAUDE_SUPERPOWERS_SKILL_SETS=([lead]="" [developer]="")
+CLAUDE_SUPERPOWERS_SKILL_SETS=([team-lead]="" [developer]="")
 ! provider_plugin_needed claude superpowers@claude-plugins-official || fail 'superpowers 불필요'
 
 # 설치 실패는 성공으로 표시하지 않는다.
@@ -165,7 +165,7 @@ role=dev role_skills_dir="$TEAM_SKILLS_ROOT/dev/.agents/skills"
 # Codex hooks.json: 새로 만들면 소유 기록에 남고, 구성에서 빠지면 다음 실행에서 지워진다.
 mkdir -p "$TEAM_DIR/roles"
 printf '# role\n' > "$TEAM_DIR/roles/dev.md"
-MEMBER_NAMES=(lead dev)
+MEMBER_NAMES=(team-lead dev)
 write_codex_role_agents dev "$TEAM_SKILLS_ROOT/dev" 0.1 key 2>/dev/null
 [ -f "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json" ] || fail 'hooks.json 미생성'
 grep -qP '^F\t\.codex/hooks.json\t' "$TEAM_SKILLS_ROOT/dev/.ai-setup-owned" || fail 'hooks.json 소유 기록 누락'
@@ -291,11 +291,11 @@ codex() {
 }
 declare -A CODEX_PLUGIN_ROLES=(
     ["have-base@local"]="developer" ["have-role@local"]="developer" ["fresh@local"]="developer"
-    ["unused-installed@local"]="reviewer" ["unused-missing@local"]="reviewer"
+    ["unused-installed@local"]="code-reviewer" ["unused-missing@local"]="code-reviewer"
     ["superpowers@openai-curated-remote"]=""
 )
 declare -A CODEX_SUPERPOWERS_SKILL_SETS=([developer]="probe")
-PANE_COUNT=2 MEMBER_NAMES=(lead developer) MEMBER_AGENTS=(claude codex)
+PANE_COUNT=2 MEMBER_NAMES=(team-lead developer) MEMBER_AGENTS=(claude codex)
 make_codex_cache "$base_codex_home" have-base@local
 make_codex_cache "$base_codex_home" unused-installed@local
 role_home="$TEAM_SKILLS_ROOT/developer/.codex-home"
@@ -340,7 +340,7 @@ reuse_case() { # <이름> : base/assets/role 중 설치본을 어디에 둘지�
     : > "$test_dir/codex_calls"
     prepare_codex_skill_sources > "$test_dir/reuse_out" 2>&1
 }
-MEMBER_AGENTS=(claude codex); MEMBER_NAMES=(lead developer)
+MEMBER_AGENTS=(claude codex); MEMBER_NAMES=(team-lead developer)
 declare -A CODEX_PLUGIN_ROLES=(["superpowers@local"]="")
 declare -A CODEX_SUPERPOWERS_SKILL_SETS=([developer]="probe")
 rm -rf "$base_codex_home" "$TEAM_SKILLS_ROOT/developer/.codex-home" "$codex_assets_home"
@@ -402,7 +402,7 @@ grep -q 'after-claude' "$test_dir/empty_out" && grep -q 'after-codex' "$test_dir
 
 declare -A CODEX_PLUGIN_ROLES=(
     ["have-base@local"]="developer" ["have-role@local"]="developer" ["fresh@local"]="developer"
-    ["unused-installed@local"]="reviewer" ["unused-missing@local"]="reviewer"
+    ["unused-installed@local"]="code-reviewer" ["unused-missing@local"]="code-reviewer"
     ["superpowers@openai-curated-remote"]=""
 )
 rm -rf "$codex_assets_home"
@@ -483,7 +483,7 @@ PROJECT_DIR="$weird" TEAM_SKILLS_ROOT="$weird/.team" RUNTIME_DIR="$weird/.team/_
 mkdir -p "$BIN_DIR" "$TEAM_SKILLS_ROOT/dev/.claude/skills" "$TEAM_SKILLS_ROOT/dev/.codex-home" "$TEAM_DIR/roles"
 printf '# role\n' > "$TEAM_DIR/roles/dev.md"
 for n in say log-hook; do ln -sf "$fakebin/fake" "$BIN_DIR/$n"; done
-MEMBER_NAMES=(lead dev)
+MEMBER_NAMES=(team-lead dev)
 CLAUDE_PLUGIN_ROLES=() CLAUDE_PLUGIN_MARKETPLACES=()
 pane_state_key() { printf 'key'; }
 export FAKE_LOG="$test_dir/fake.log"
@@ -534,7 +534,7 @@ python3 -I -c 'import json,sys; assert json.load(open(sys.argv[1]))["skipDangero
 : > "$FAKE_LOG"
 run_hook_commands "$RUNTIME_DIR/dev.settings.json"
 log_has "CALL=log-hook" && log_has "ARG=dev" && log_has "ARG=$PROJECT_DIR" || fail 'Claude log-hook 인자 불일치'
-log_has "CALL=say" && log_has "ARG=s:lead" || fail 'Stop 훅의 say 호출 불일치'
+log_has "CALL=say" && log_has "ARG=s:team-lead" || fail 'Stop 훅의 say 호출 불일치'
 log_has "CALL=tmux" && log_has "ARG=run-shell" || fail 'drain tmux 호출 없음'
 # 생성된 훅이 busy/보고 상태 경로(작은따옴표 포함)를 올바른 이벤트에 쓰는지 확인한다.
 check_hook_state_paths() {
@@ -562,7 +562,7 @@ if sys.argv[2] == "claude":
 else:
     c = cmds("Interrupt")
     assert "rm -f '/state/o'\\''wner/busy/" in c and "--drain-one" in c, c
-    assert "s:lead" not in c, "Interrupt가 미보고 신호를 보냄"
+    assert "s:team-lead" not in c, "Interrupt가 미보고 신호를 보냄"
 PY
 }
 check_hook_state_paths "$RUNTIME_DIR/dev.settings.json"
@@ -577,16 +577,16 @@ grep -qF "\$'" "$RUNTIME_DIR/dev.settings.json" && fail 'POSIX 셸에서 쓸 수
 
 # Playwright 배정 역할의 settings에만 플러그인과 헤드리스 환경변수가 들어간다.
 (
-    CLAUDE_PLUGIN_ROLES=([playwright@claude-plugins-official]="frontend uiux")
+    CLAUDE_PLUGIN_ROLES=([playwright@claude-plugins-official]="frontend-developer uiux-designer")
     CLAUDE_PLUGIN_MARKETPLACES=([claude-plugins-official]="anthropics/claude-plugins-official")
-    start_claude_in_pane s:0.2 claude-x frontend high || fail 'frontend Claude 기동 실패'
-    start_claude_in_pane s:0.3 claude-x backend high || fail 'backend Claude 기동 실패'
+    start_claude_in_pane s:0.2 claude-x frontend-developer high || fail 'frontend-developer Claude 기동 실패'
+    start_claude_in_pane s:0.3 claude-x backend-developer high || fail 'backend-developer Claude 기동 실패'
     python3 -I - "$RUNTIME_DIR" <<'PY' || fail 'Playwright settings 주입 오류'
 import json, sys
 def settings(role):
     return json.load(open(f"{sys.argv[1]}/{role}.settings.json"))
 key = "playwright@claude-plugins-official"
-assigned, other = settings("frontend"), settings("backend")
+assigned, other = settings("frontend-developer"), settings("backend-developer")
 assert assigned["env"]["PLAYWRIGHT_MCP_HEADLESS"] == "true"
 assert assigned["env"]["PLAYWRIGHT_MCP_BROWSER"] == "chromium"
 assert assigned["enabledPlugins"][key] is True
@@ -605,15 +605,15 @@ PY
         [ "$(wc -l < "$test_dir/npx_calls")" -eq "$1" ] || fail "브라우저 설치 호출 수 불일치 (기대 $1)"
     }
     CLAUDE_PLUGIN_ROLES=() CODEX_PLAYWRIGHT_ROLES=""
-    MEMBER_NAMES=(lead frontend) MEMBER_AGENTS=(claude claude)
+    MEMBER_NAMES=(team-lead frontend-developer) MEMBER_AGENTS=(claude claude)
     run_browser_step 0
-    CLAUDE_PLUGIN_ROLES=([playwright@claude-plugins-official]="frontend")
+    CLAUDE_PLUGIN_ROLES=([playwright@claude-plugins-official]="frontend-developer")
     run_browser_step 1
     expect_in 'install-browser chrome-for-testing' "$(cat "$test_dir/npx_calls")"
     # Claude 배분만 있는 역할이 Codex로 돌면 필요 없다.
     MEMBER_AGENTS=(claude codex)
     run_browser_step 0
-    CODEX_PLAYWRIGHT_ROLES="frontend"
+    CODEX_PLAYWRIGHT_ROLES="frontend-developer"
     run_browser_step 1
     NPX_RC=1
     run_browser_step 1
@@ -637,7 +637,7 @@ python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$TEAM_SKILLS_ROOT
 : > "$FAKE_LOG"
 run_hook_commands "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json"
 log_has "CALL=log-hook" && log_has "ARG=dev" && log_has "ARG=$PROJECT_DIR" || fail 'Codex log-hook 인자 불일치'
-log_has "CALL=say" && log_has "ARG=s:lead" || fail 'Codex Stop 훅 say 불일치'
+log_has "CALL=say" && log_has "ARG=s:team-lead" || fail 'Codex Stop 훅 say 불일치'
 [ ! -e "$test_dir/pwned" ] || fail 'Codex 훅에서 백틱이 평가됨'
 check_hook_state_paths "$TEAM_SKILLS_ROOT/dev/.codex/hooks.json" codex
 for d in busy say queue; do
@@ -830,93 +830,93 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
 
 # ── 인계 표 렌더링 (Phase 2) ────────────────────────────────────
 (
-    PROJECT_DIR="$test_dir/hproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(lead architect backend reviewer)
+    PROJECT_DIR="$test_dir/hproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(team-lead architect backend-developer code-reviewer)
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR"; printf '# role body\n' > "$test_dir/role.md"
     render() { role_prompt_content "$test_dir/role.md" "$1" "$PROJECT_DIR"; }
     row() { grep -F "| $1 |" <<< "$2" || true; }   # 상황 칸으로 행을 찾는다
-    be="$(render backend)" ld="$(render lead)"
+    be="$(render backend-developer)" ld="$(render team-lead)"
     expect_in '## 인계 (자동 생성)' "$be"
     expect_in '| 상황 | 발신 | 수신 | 형식 |' "$be"
     expect_not_in '# 역할 인계 표' "$be"
     expect_in '`Result: question`(진행 질문)' "$be"
-    # ① backend → architect(칸 값 backend), * → * 질문 행, uiux·frontend 단독 행 없음
-    expect_in '| backend | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux가 없을 때)' "$be")"
+    # ① backend-developer → architect(칸 값 backend-developer), * → * 질문 행, uiux-designer·frontend-developer 단독 행 없음
+    expect_in '| backend-developer | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux-designer가 없을 때)' "$be")"
     expect_in '| * | * |' "$(row '진행 질문 (보고 아님)' "$be")"
     for r in 'UI/UX 명세 완료' '화면 구현 완료 → 화면 검수 요청' '리뷰 수정 완료, 화면 변경' '설계·계획 완료'; do
-        [ -z "$(row "$r" "$be")" ] || fail "① backend 섹션에 '$r' 행이 있음"
+        [ -z "$(row "$r" "$be")" ] || fail "① backend-developer 섹션에 '$r' 행이 있음"
     done
-    # ② 설계 이탈 판정의 수신 칸이 backend/lead로 걸러진다
-    expect_in '| architect | backend/lead |' "$(row '설계 이탈 판정' "$be")"
-    # ③ lead에는 남은 행이 모두 있고 frontend → uiux 행은 없다
+    # ② 설계 이탈 판정의 수신 칸이 backend-developer/team-lead로 걸러진다
+    expect_in '| architect | backend-developer/team-lead |' "$(row '설계 이탈 판정' "$be")"
+    # ③ team-lead에는 남은 행이 모두 있고 frontend-developer → uiux-designer 행은 없다
     for r in '설계·계획 완료' '리뷰 승인' '코드 품질 수정요청' '교착 (같은 지적 2회 반려 후 미해소)' '설계 이탈 판정'; do
-        [ -n "$(row "$r" "$ld")" ] || fail "③ lead 섹션에 '$r' 행이 없음"
+        [ -n "$(row "$r" "$ld")" ] || fail "③ team-lead 섹션에 '$r' 행이 없음"
     done
     for r in '화면 구현 완료 → 화면 검수 요청' 'UI/UX 명세 완료' '리뷰 수정 완료, 화면 변경'; do
-        [ -z "$(row "$r" "$ld")" ] || fail "③ lead 섹션에 '$r' 행이 있음"
+        [ -z "$(row "$r" "$ld")" ] || fail "③ team-lead 섹션에 '$r' 행이 있음"
     done
-    expect_in '| reviewer | lead |' "$(row '교착 (같은 지적 2회 반려 후 미해소)' "$ld")"
-    # 인계 섹션은 lead 팀원 표 앞에 온다
+    expect_in '| code-reviewer | team-lead |' "$(row '교착 (같은 지적 2회 반려 후 미해소)' "$ld")"
+    # 인계 섹션은 team-lead 팀원 표 앞에 온다
     [[ "$ld" == *'## 인계 (자동 생성)'*'## 팀원 배분 (자동 생성)'* ]] || fail '인계 섹션이 팀원 표 뒤에 있음'
     # ④ 현재 팀 줄
-    expect_in '현재 팀: lead, architect, backend, reviewer' "$be"
+    expect_in '현재 팀: team-lead, architect, backend-developer, code-reviewer' "$be"
     # ⑦ TEAM_MEMBER_NAMES가 있으면 그 명단으로 거른다(restart-role은 MEMBER_NAMES를 한 명으로 좁힌다)
-    MEMBER_NAMES=(backend) TEAM_MEMBER_NAMES=(lead architect backend reviewer)
-    expect_in '현재 팀: lead, architect, backend, reviewer' "$(render backend)"
-    expect_in '| backend | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux가 없을 때)' "$(render backend)")"
-    MEMBER_NAMES=(lead architect backend reviewer); unset TEAM_MEMBER_NAMES
+    MEMBER_NAMES=(backend-developer) TEAM_MEMBER_NAMES=(team-lead architect backend-developer code-reviewer)
+    expect_in '현재 팀: team-lead, architect, backend-developer, code-reviewer' "$(render backend-developer)"
+    expect_in '| backend-developer | architect |' "$(row 'phase 구현 완료 (화면 작업은 uiux-designer가 없을 때)' "$(render backend-developer)")"
+    MEMBER_NAMES=(team-lead architect backend-developer code-reviewer); unset TEAM_MEMBER_NAMES
     # ⑤ 프로젝트 team/handoffs.md가 저장소 파일보다 우선한다
     mkdir -p "$PROJECT_DIR/team"
-    printf '# 제목\n프로젝트 인계 문단\n\n| 상황 | 발신 | 수신 | 형식 |\n| --- | --- | --- | --- |\n| 프로젝트 행 | backend | lead | `x` |\n| 없는 역할 행 | uiux | lead | `y` |\n' > "$PROJECT_DIR/team/handoffs.md"
-    out="$(render backend)"
-    expect_in '프로젝트 인계 문단' "$out"; expect_in '| 프로젝트 행 | backend | lead |' "$out"
+    printf '# 제목\n프로젝트 인계 문단\n\n| 상황 | 발신 | 수신 | 형식 |\n| --- | --- | --- | --- |\n| 프로젝트 행 | backend-developer | team-lead | `x` |\n| 없는 역할 행 | uiux-designer | team-lead | `y` |\n' > "$PROJECT_DIR/team/handoffs.md"
+    out="$(render backend-developer)"
+    expect_in '프로젝트 인계 문단' "$out"; expect_in '| 프로젝트 행 | backend-developer | team-lead |' "$out"
     expect_not_in '없는 역할 행' "$out"; expect_not_in '# 제목' "$out"; expect_not_in '설계 이탈 판정' "$out"
     # ⑥ 두 파일이 모두 없으면 섹션이 없다
     rm "$PROJECT_DIR/team/handoffs.md"; TEAM_DIR="$test_dir/nohandoffs"
-    expect_not_in '## 인계' "$(render backend)"
-    expect_not_in '## 인계' "$(render lead)"
+    expect_not_in '## 인계' "$(render backend-developer)"
+    expect_not_in '## 인계' "$(render team-lead)"
 )
 
-# ── lead만 종료 신호 생략·팀원 배분 표를 갖는다 ──────────────────
+# ── team-lead만 종료 신호 생략·팀원 배분 표를 갖는다 ──────────────────
 (
-    PROJECT_DIR="$test_dir/cproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(lead reviewer verifier)
+    PROJECT_DIR="$test_dir/cproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(team-lead code-reviewer doc-verifier)
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR"; printf '# role body\n' > "$test_dir/role.md"
-    ld="$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"
-    rs="$(role_prompt_content "$test_dir/role.md" reviewer "$PROJECT_DIR")"
-    expect_in '| reviewer | say reviewer "..." |' "$ld"
-    expect_not_in '| lead | say lead' "$ld"
+    ld="$(role_prompt_content "$test_dir/role.md" team-lead "$PROJECT_DIR")"
+    rs="$(role_prompt_content "$test_dir/role.md" code-reviewer "$PROJECT_DIR")"
+    expect_in '| code-reviewer | say code-reviewer "..." |' "$ld"
+    expect_not_in '| team-lead | say team-lead' "$ld"
     expect_not_in '## 조정 역할' "$ld"; expect_not_in '## 팀원 배분' "$rs"
-    # lead만 자동 종료 신호를 보내지 않고, 다른 역할은 lead 주소로 보낸다.
+    # team-lead만 자동 종료 신호를 보내지 않고, 다른 역할은 team-lead 주소로 보낸다.
     SESSION=demo BIN_DIR=/b BUSY_STATE_DIR=/s REPORT_STATE_DIR=/r
-    stop_hook_cmd_for_role lead 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
-    stop_hook_cmd_for_role reviewer 0.1 k; expect_in 'demo:lead' "$STOP_HOOK_CMD"
+    stop_hook_cmd_for_role team-lead 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
+    stop_hook_cmd_for_role code-reviewer 0.1 k; expect_in 'demo:team-lead' "$STOP_HOOK_CMD"
     expect_in 'stop-children' "$STOP_HOOK_CMD"; expect_not_in 'pgrep' "$STOP_HOOK_CMD"
     # 잘못된 STOP_CHILD_MAX_AGE는 기본값으로 바뀌어 훅 구문이 깨지지 않는다.
-    STOP_CHILD_MAX_AGE='1; rm -rf x )' stop_hook_cmd_for_role reviewer 0.1 k
+    STOP_CHILD_MAX_AGE='1; rm -rf x )' stop_hook_cmd_for_role code-reviewer 0.1 k
     bash -n <<< "$STOP_HOOK_CMD" || fail '잘못된 STOP_CHILD_MAX_AGE가 훅 구문을 깨뜨림'
     expect_not_in 'rm -rf x' "$STOP_HOOK_CMD"
 )
 
 # ── 공통 지침 주입·0번 파인 외 커밋 차단 ─────────────────────────
 (
-    PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" SCRIPT_DIR="$test_dir/gscript" MEMBER_NAMES=(lead reviewer)
+    PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" SCRIPT_DIR="$test_dir/gscript" MEMBER_NAMES=(team-lead code-reviewer)
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR/team" "$TEAM_DIR" "$SCRIPT_DIR/lib"; printf '# role body\n' > "$test_dir/role.md"
     printf '핵심 지침본\n' > "$SCRIPT_DIR/lib/team-core.md"
-    out="$(role_prompt_content "$test_dir/role.md" reviewer "$PROJECT_DIR")"
+    out="$(role_prompt_content "$test_dir/role.md" code-reviewer "$PROJECT_DIR")"
     expect_in '핵심 지침본' "$out"
     # 프로젝트 team/common.md와 team/comms.md는 읽지 않는다. 핵심 지침은 항상 한 번만 들어간다.
     printf '프로젝트 추가\n' > "$PROJECT_DIR/team/common.md"; printf '무시될 통신\n' > "$PROJECT_DIR/team/comms.md"
-    out="$(role_prompt_content "$test_dir/role.md" reviewer "$PROJECT_DIR")"
+    out="$(role_prompt_content "$test_dir/role.md" code-reviewer "$PROJECT_DIR")"
     expect_in '핵심 지침본' "$out"; expect_not_in '프로젝트 추가' "$out"; expect_not_in '무시될 통신' "$out"
     [ "$(grep -c '핵심 지침본' <<< "$out")" = 1 ] || fail '핵심 지침이 중복됨'
     # 프로젝트 team/common.md가 있으면 설정 단계가 무시 경고를 낸다.
     grep -qF 'team/common.md 는 무시됩니다' "$script" || fail 'team/common.md 무시 경고 없음'
     # 0번 파인만 guard가 PATH에 없다.
     BIN_DIR=/b TEAM_PATH=/usr/bin
-    [ "$(role_path lead)" = /usr/bin ] || fail 'lead PATH에 guard가 있음'
-    [ "$(role_path reviewer)" = /b/guard:/usr/bin ] || fail '팀원 PATH에 guard가 없음'
+    [ "$(role_path team-lead)" = /usr/bin ] || fail 'team-lead PATH에 guard가 있음'
+    [ "$(role_path code-reviewer)" = /b/guard:/usr/bin ] || fail '팀원 PATH에 guard가 없음'
     # guard는 커밋 계열만 막고 나머지는 실제 git으로 넘긴다.
     repo="$test_dir/grepo"; git init -q "$repo"
     g() { PATH="$repo_dir/bin/guard:$PATH" git "$@"; }

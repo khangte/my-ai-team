@@ -119,12 +119,12 @@ for weird in 'project[1]' 'pro*ject' 'pro?ject' 'pro[a-z]ject'; do
     [ "$found" = "$home/plugins/cache/local/sample/1.0" ] || fail "$weird: 다른 경로를 잡음: $found"
     # 재사용: 이 홈의 설치본을 다른 역할이 연결해서 쓴다.
     base_codex_home="$test_dir/emptybase" codex_assets_home="$test_dir/noassets" TEAM_SKILLS_ROOT="$test_dir/$weird/.team"
-    other="$TEAM_SKILLS_ROOT/reviewer/.codex-home"
+    other="$TEAM_SKILLS_ROOT/code-reviewer/.codex-home"
     codex() { printf 'codex %s\n' "$*" >> "$test_dir/calls"; }
     : > "$test_dir/calls"
-    CODEX_PLUGIN_ROLES=([sample@local]='reviewer')
-    out="$(prepare_codex_role_home reviewer "$other")"
-    [[ "$out" == *"sample@local 로컬에 이미 설치됨(다른 홈 설치본 재사용) → reviewer"* ]] || fail "$weird: 재사용 실패: $out"
+    CODEX_PLUGIN_ROLES=([sample@local]='code-reviewer')
+    out="$(prepare_codex_role_home code-reviewer "$other")"
+    [[ "$out" == *"sample@local 로컬에 이미 설치됨(다른 홈 설치본 재사용) → code-reviewer"* ]] || fail "$weird: 재사용 실패: $out"
     ! grep -q 'plugin add' "$test_dir/calls" || fail "$weird: 재사용 대신 재설치"
     rm -rf "$test_dir/$weird" "$test_dir/projectX"
 done

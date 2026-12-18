@@ -23,8 +23,8 @@ run_setup() {
 }
 
 parse_lead() {
-    # lead 줄을 인자로 교체한 members.conf를 읽어 agent/model/effort를 출력한다.
-    awk -v r="$1" '/^lead\|/ { print r; next } { print }' "$repo_dir/team/members.conf" > "$test_dir/members.conf"
+    # team-lead 줄을 인자로 교체한 members.conf를 읽어 agent/model/effort를 출력한다.
+    awk -v r="$1" '/^team-lead\|/ { print r; next } { print }' "$repo_dir/team/members.conf" > "$test_dir/members.conf"
     bash -c 'source "$1/lib/setup-common.sh" && load_team_members "$2" && echo "${MEMBER_AGENTS[0]}/${SPEC_MEMBER_MODELS[0]}/${SPEC_MEMBER_REASONING_EFFORTS[0]}"' _ "$repo_dir" "$test_dir/members.conf"
 }
 
@@ -54,30 +54,30 @@ expect_setup_stops() {
     [ ! -e "$STUB_MARK" ] || { echo "FAIL: 검증 전에 공급자 CLI에 도달: $1"; failed=1; }
 }
 
-expect "lead|claude-sonnet-5-5|high" "claude/claude-sonnet-5-5/high"
-expect "lead|gpt-6.1-sol|medium" "codex/gpt-6.1-sol/medium"
-expect "lead|claude-sonnet-5-5|" "claude/claude-sonnet-5-5/"   # effort 빈 값 허용
+expect "team-lead|claude-sonnet-5-5|high" "claude/claude-sonnet-5-5/high"
+expect "team-lead|gpt-6.1-sol|medium" "codex/gpt-6.1-sol/medium"
+expect "team-lead|claude-sonnet-5-5|" "claude/claude-sonnet-5-5/"   # effort 빈 값 허용
 
-expect_rejected "lead|sonnet|high"
-expect_rejected "lead|claude|high"                     # 모델 ID 없이 공급자만
-expect_rejected "lead|codex|medium"
-expect_rejected "lead||medium"
+expect_rejected "team-lead|sonnet|high"
+expect_rejected "team-lead|claude|high"                     # 모델 ID 없이 공급자만
+expect_rejected "team-lead|codex|medium"
+expect_rejected "team-lead||medium"
 expect_rejected "|claude-sonnet-5-5|high"               # role 비움
-expect_rejected "lead|팀장|claude-sonnet-5-5|high"       # 옛 4필드(표시이름)
-expect_rejected "lead|claude-sonnet-5-5"               # 필드 부족
-expect_rejected "lead|claude-sonnet-5-5|high|"         # 필드 초과
-expect_rejected "lead|claude-sonnet-5-5|fast"
+expect_rejected "team-lead|팀장|claude-sonnet-5-5|high"       # 옛 4필드(표시이름)
+expect_rejected "team-lead|claude-sonnet-5-5"               # 필드 부족
+expect_rejected "team-lead|claude-sonnet-5-5|high|"         # 필드 초과
+expect_rejected "team-lead|claude-sonnet-5-5|fast"
 
-expect "  lead|claude-sonnet-5-5|high  "$'\r' "claude/claude-sonnet-5-5/high"   # 앞뒤 공백·CRLF
+expect "  team-lead|claude-sonnet-5-5|high  "$'\r' "claude/claude-sonnet-5-5/high"   # 앞뒤 공백·CRLF
 
-lead='lead|claude-sonnet-5-5|high'
-expect_setup_stops members.conf "$lead" 'SESSION이 비어'
+team_lead='team-lead|claude-sonnet-5-5|high'
+expect_setup_stops members.conf "$team_lead" 'SESSION이 비어'
 expect_setup_stops members.conf 'SESSION=s' '팀 구성이 없습니다'
-expect_setup_stops members.conf "SESSION=s"$'\n'"$lead"$'\n'"$lead" '중복된 역할'
+expect_setup_stops members.conf "SESSION=s"$'\n'"$team_lead"$'\n'"$team_lead" '중복된 역할'
 
 # 대조군: 유효한 설정은 검증을 지나 공급자 단계에서 대역에 막혀야 한다(PATH 재구성 뒤에도 대역이 해석됨을 확인).
 rm -rf "$test_dir/project" "$STUB_MARK"; mkdir -p "$test_dir/project/team"
-printf 'SESSION=s\n%s\n' "$lead" > "$test_dir/project/team/members.conf"
+printf 'SESSION=s\n%s\n' "$team_lead" > "$test_dir/project/team/members.conf"
 run_setup "$test_dir/project" > /dev/null && { echo "FAIL: 대역 상태에서 기동이 성공함"; failed=1; }
 grep -qx claude "$STUB_MARK" 2>/dev/null || { echo "FAIL: PATH 재구성 뒤 claude 대역이 해석되지 않음"; failed=1; }
 

@@ -48,18 +48,18 @@ printf 'declare -A CODEX_PLUGIN_ROLES=() CODEX_SUPERPOWERS_SKILL_SETS=() CODEX_G
 cat > "$p/team/members.conf" <<'EOF'
 # 사용자 주석은 보존된다
 SESSION=rr-test
-lead|claude-sonnet-5-5|high
+team-lead|claude-sonnet-5-5|high
 # architect|gpt-old|low
   architect|gpt-6.2-sol|high
-backend|claude-opus-5-5|medium
+backend-developer|claude-opus-5-5|medium
 EOF
-printf 'reviewer|gpt-6.2-sol|medium\r\n' >> "$p/team/members.conf"   # CRLF 줄도 그대로 남아야 한다
+printf 'code-reviewer|gpt-6.2-sol|medium\r\n' >> "$p/team/members.conf"   # CRLF 줄도 그대로 남아야 한다
 
 # setup-team.sh가 만든 것과 같은 표시를 가진 세션을 손으로 만든다(파인마다 오래 도는 프로세스).
 tmux -f /dev/null new-session -d -s rr-test -x 200 -y 50 'sleep 600'
 tmux set-option -t rr-test @project "$(realpath "$p")"
 for v in SAY_BUSY_DIR SAY_REPORT_DIR SAY_QUEUE_DIR; do tmux set-environment -t rr-test "$v" "${!v}"; done
-roles=(lead architect backend reviewer)
+roles=(team-lead architect backend-developer code-reviewer)
 for i in 1 2 3; do tmux split-window -t rr-test:0 'sleep 600'; tmux select-layout -t rr-test:0 tiled; done
 for i in 0 1 2 3; do
     tmux set-option -p -t "rr-test:0.$i" @role "${roles[$i]}"
@@ -67,10 +67,10 @@ for i in 0 1 2 3; do
     tmux set-option -p -t "rr-test:0.$i" @team_start_state ready
 done
 # 다른 역할의 생성물(런타임 지침·소유 기록된 링크)은 재기동 뒤에도 남아야 한다.
-mkdir -p "$p/.team/_runtime" "$p/.team/backend/.claude/skills"
-echo keep > "$p/.team/_runtime/backend.prompt.md"
-ln -s /nonexistent "$p/.team/backend/.claude/skills/x"
-printf 'L\t.claude/skills/x\t/nonexistent\n' > "$p/.team/backend/.ai-setup-owned"
+mkdir -p "$p/.team/_runtime" "$p/.team/backend-developer/.claude/skills"
+echo keep > "$p/.team/_runtime/backend-developer.prompt.md"
+ln -s /nonexistent "$p/.team/backend-developer/.claude/skills/x"
+printf 'L\t.claude/skills/x\t/nonexistent\n' > "$p/.team/backend-developer/.ai-setup-owned"
 panes() { tmux list-panes -t rr-test:0 -F '#{pane_index}|#{pane_id}|#{pane_pid}|#{@role}'; }
 before="$(panes)"
 conf_before="$(cat "$p/team/members.conf")"
@@ -115,7 +115,7 @@ grep -q -- '^claude --model claude-sonnet-5-5 --effort high ' "$STUB_MARK" || fa
 diff <(printf '%s\n' "$conf_before") "$p/team/members.conf" > "$t/conf.diff"
 [ "$(grep -c '^[<>]' "$t/conf.diff")" -eq 2 ] && grep -qx '<   architect|gpt-6.2-sol|high' "$t/conf.diff" \
     && grep -qx '> architect|claude-sonnet-5-5|high' "$t/conf.diff" || fail "설정 변경 범위: $(cat "$t/conf.diff")"
-grep -q $'^reviewer|gpt-6.2-sol|medium\r$' "$p/team/members.conf" || fail "CRLF 줄이 바뀜"
+grep -q $'^code-reviewer|gpt-6.2-sol|medium\r$' "$p/team/members.conf" || fail "CRLF 줄이 바뀜"
 # 역할 준비물: 지침·설정 파일과 역할 cwd가 생기고, 훅은 실행 중 세션의 상태 경로를 쓴다.
 [ -s "$p/.team/_runtime/architect.prompt.md" ] && [ -d "$p/.team/architect/.claude/skills" ] || fail "역할 준비물 누락"
 grep -qF "$t/state/busy" "$p/.team/_runtime/architect.settings.json" || fail "훅이 세션 상태 경로를 쓰지 않음"
@@ -123,29 +123,29 @@ grep -qF "$t/state/busy" "$p/.team/_runtime/architect.settings.json" || fail "�
 key="$(tmux display-message -p -t rr-test:0.1 '#{session_id}:#{pane_id}')"
 grep -qx start "$t/state/busy/${key//[^0-9A-Za-z]/_}" || fail "대상 파인 busy 차단 없음"
 # 다른 역할의 생성물은 정리되지 않았다.
-[ "$(cat "$p/.team/_runtime/backend.prompt.md")" = keep ] && [ -L "$p/.team/backend/.claude/skills/x" ] || fail "다른 역할 생성물이 지워짐"
+[ "$(cat "$p/.team/_runtime/backend-developer.prompt.md")" = keep ] && [ -L "$p/.team/backend-developer/.claude/skills/x" ] || fail "다른 역할 생성물이 지워짐"
 
 # ── 3. 모델 없이 재기동하면 설정을 바꾸지 않는다 ──
 conf_now="$(sha256sum < "$p/team/members.conf")"
-out="$(run_team restart-role lead "$p")" || fail "모델 없는 재기동 실패: $out"
+out="$(run_team restart-role team-lead "$p")" || fail "모델 없는 재기동 실패: $out"
 [ "$(sha256sum < "$p/team/members.conf")" = "$conf_now" ] || fail "모델 없는 재기동이 설정을 바꿈"
-[ "$(grep -v '|lead$' <<< "$(panes)")" = "$(grep -v '|lead$' <<< "$after")" ] || fail "lead 재기동이 다른 파인을 바꿈"
-# lead 지침의 팀원 표는 좁힌 배열이 아니라 전체 명단으로 만든다.
-grep -q '| reviewer | say reviewer' "$p/.team/_runtime/lead.prompt.md" || fail "lead 팀원 표가 전체 명단이 아님"
+[ "$(grep -v '|team-lead$' <<< "$(panes)")" = "$(grep -v '|team-lead$' <<< "$after")" ] || fail "team-lead 재기동이 다른 파인을 바꿈"
+# team-lead 지침의 팀원 표는 좁힌 배열이 아니라 전체 명단으로 만든다.
+grep -q '| code-reviewer | say code-reviewer' "$p/.team/_runtime/team-lead.prompt.md" || fail "team-lead 팀원 표가 전체 명단이 아님"
 
 # ── 4. Codex 재기동: 기동 실패 파인은 유예가 지나도 큐를 보존하고, 성공하면 SessionStart 없이도 유예 뒤 큐가 흐른다 ──
 touch "$STUB_MARK.codex-ok" "$STUB_MARK.codex-fail"
 qf="$t/state/queue/rr_test_0_3"
-out="$(run_team restart-role reviewer "$p")" && fail "Codex 기동 실패가 성공으로 끝남"
+out="$(run_team restart-role code-reviewer "$p")" && fail "Codex 기동 실패가 성공으로 끝남"
 [ "$(tmux show-options -pqv -t rr-test:0.3 @team_start_state)" = failed ] || fail "기동 실패 파인이 failed가 아님"
 key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
 touch -d '-60 seconds' "$t/state/busy/$key"
-printf '%s\t%s\t%s\t%s\n' 1111111111111111 reviewer "$(realpath "$p")" 'queued while codex started' > "$qf"
+printf '%s\t%s\t%s\t%s\n' 1111111111111111 code-reviewer "$(realpath "$p")" 'queued while codex started' > "$qf"
 timeout 20 "$repo_dir/bin/say" --drain-one rr-test:0.3 > /dev/null 2>&1
 grep -q 'queued while codex started' "$qf" || fail "기동 실패 파인에서 큐 항목이 소비됨"
 ! tmux capture-pane -p -t rr-test:0.3 | grep -qF 'queued while codex started' || fail "기동 실패 파인 셸에 입력됨"
 rm -f "$STUB_MARK.codex-fail"
-out="$(run_team restart-role reviewer "$p")" || fail "Codex 재기동 실패: $out"
+out="$(run_team restart-role code-reviewer "$p")" || fail "Codex 재기동 실패: $out"
 grep -q -- '^codex .*--model gpt-6.2-sol' "$STUB_MARK" || fail "codex 기동 인자 없음: $(cat "$STUB_MARK")"
 key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
 grep -qx start "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 없음: $(cat "$t/state/busy/$key" 2>/dev/null)"

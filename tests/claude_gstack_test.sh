@@ -9,10 +9,10 @@ trap 'rm -rf "$test_dir"' EXIT
 GSTACK_DIR="$test_dir/home/.claude/skills/gstack"
 TEAM_SKILLS_ROOT="$test_dir/team dir"
 YELLOW='' GREEN='' NC=''
-MEMBER_NAMES=(lead backend reviewer)
+MEMBER_NAMES=(team-lead backend-developer code-reviewer)
 MEMBER_AGENTS=(claude claude codex)
 PANE_COUNT=3
-declare -A CLAUDE_GSTACK_SKILL_SETS=([lead]='spec' [backend]='health' [reviewer]='review')
+declare -A CLAUDE_GSTACK_SKILL_SETS=([team-lead]='spec' [backend-developer]='health' [code-reviewer]='review')
 export TEST_GSTACK_LOG="$test_dir/setup.log"
 bun() { :; }
 
@@ -43,12 +43,12 @@ test ! -e "$GSTACK_DIR"
 # 배정한 스킬 디렉터리만 역할 스킬 디렉터리에 링크한다.
 MEMBER_AGENTS=(claude claude codex)
 install_claude_gstack >/dev/null
-role=backend
+role=backend-developer
 role_skills_dir="$TEAM_SKILLS_ROOT/$role/.claude/skills"
 granted=()
 link_plugin_skills gstack "$GSTACK_DIR" ${CLAUDE_GSTACK_SKILL_SETS[$role]}
 test -f "$role_skills_dir/health/SKILL.md"
 test "${granted[*]}" = gstack:health
-test ! -e "$TEAM_SKILLS_ROOT/lead/.claude/skills/spec"
+test ! -e "$TEAM_SKILLS_ROOT/team-lead/.claude/skills/spec"
 
 echo "claude_gstack_test: ok"

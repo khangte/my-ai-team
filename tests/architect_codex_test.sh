@@ -3,13 +3,13 @@ set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# 현재 팀 구성에서 backend는 Claude다. 배열 위치가 아니라 역할로 찾으므로
+# 현재 팀 구성에서 backend-developer는 Claude다. 배열 위치가 아니라 역할로 찾으므로
 # members.conf에서 인원을 증감해도 이 계약은 유지된다.
 source "$repo_dir/lib/setup-common.sh"
 load_team_members "$repo_dir/team/members.conf"
 backend_index=""
 for ((member_index = 0; member_index < ${#MEMBER_NAMES[@]}; member_index++)); do
-    if [ "${MEMBER_NAMES[$member_index]}" = "backend" ]; then
+    if [ "${MEMBER_NAMES[$member_index]}" = "backend-developer" ]; then
         backend_index="$member_index"
         break
     fi
@@ -26,27 +26,27 @@ source "$repo_dir/team/config.codex.sh"
 
 test ! -d "$repo_dir/skills/codex"
 
-# backend에는 공식 Superpowers 플러그인의 디버깅·리뷰 수용 스킬만 선택 노출한다.
-test "${CODEX_SUPERPOWERS_SKILL_SETS[backend]}" = "systematic-debugging receiving-code-review verification-before-completion"
-test "${CODEX_PLUGIN_ROLES[product-design@openai-curated-remote]}" = "uiux"
-test "${CODEX_SUPERPOWERS_SKILL_SETS[lead]}" = "finishing-a-development-branch"
+# backend-developer에는 공식 Superpowers 플러그인의 디버깅·리뷰 수용 스킬만 선택 노출한다.
+test "${CODEX_SUPERPOWERS_SKILL_SETS[backend-developer]}" = "systematic-debugging receiving-code-review verification-before-completion"
+test "${CODEX_PLUGIN_ROLES[product-design@openai-curated-remote]}" = "uiux-designer"
+test "${CODEX_SUPERPOWERS_SKILL_SETS[team-lead]}" = "finishing-a-development-branch"
 test "${CODEX_SUPERPOWERS_SKILL_SETS[architect]}" = "writing-plans"
-test "${CODEX_PLUGIN_ROLES[engineering-suite-ponytail@openai-curated-remote]}" = "architect backend frontend"
+test "${CODEX_PLUGIN_ROLES[engineering-suite-ponytail@openai-curated-remote]}" = "architect backend-developer frontend-developer"
 test "${CODEX_PLUGIN_ROLES[caveman@openai-curated-remote]}" = "*"
 
-# 역할 분리 후 디자인 도구는 uiux, 구현 스킬은 frontend에 배정한다.
-test "${CODEX_PLUGIN_ROLES[open-design@openai-curated-remote]}" = "uiux"
-test -z "${CODEX_SUPERPOWERS_SKILL_SETS[uiux]}"
-test "${CODEX_SUPERPOWERS_SKILL_SETS[frontend]}" = "systematic-debugging receiving-code-review verification-before-completion"
+# 역할 분리 후 디자인 도구는 uiux-designer, 구현 스킬은 frontend-developer에 배정한다.
+test "${CODEX_PLUGIN_ROLES[open-design@openai-curated-remote]}" = "uiux-designer"
+test -z "${CODEX_SUPERPOWERS_SKILL_SETS[uiux-designer]}"
+test "${CODEX_SUPERPOWERS_SKILL_SETS[frontend-developer]}" = "systematic-debugging receiving-code-review verification-before-completion"
 source "$repo_dir/team/config.claude.sh"
-test "${CLAUDE_SUPERPOWERS_SKILL_SETS[frontend]}" = "systematic-debugging receiving-code-review verification-before-completion"
-test "${CLAUDE_PLUGIN_ROLES[ponytail@ponytail]}" = "architect backend frontend"
-test "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" = "frontend uiux"
-test "$CODEX_PLAYWRIGHT_ROLES" = "frontend uiux"
+test "${CLAUDE_SUPERPOWERS_SKILL_SETS[frontend-developer]}" = "systematic-debugging receiving-code-review verification-before-completion"
+test "${CLAUDE_PLUGIN_ROLES[ponytail@ponytail]}" = "architect backend-developer frontend-developer"
+test "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" = "frontend-developer uiux-designer"
+test "$CODEX_PLAYWRIGHT_ROLES" = "frontend-developer uiux-designer"
 for role in "${MEMBER_NAMES[@]}"; do
     test -s "$repo_dir/team/roles/$role.md"
 done
-test -s "$repo_dir/team/roles/uiux.md"
+test -s "$repo_dir/team/roles/uiux-designer.md"
 
 # 런처가 파인별 CODEX_HOME과 세션 시작 정리 훅을 사용해야 한다.
 grep -qF 'export CODEX_HOME=$(shell_quote "$role_codex_home")' "$repo_dir/setup-team.sh"

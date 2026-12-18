@@ -18,7 +18,7 @@ export SAY_BUSY_DIR="$t/state/busy" SAY_REPORT_DIR="$t/state/say" SAY_QUEUE_DIR=
 busy="$SAY_BUSY_DIR"
 
 # ── ① confirm: 같은 본문만 수신으로 옮기고, 그 밖에는 조용히 exit 0 ──
-printf 'hello   team\nworld' | receipt submit "$busy" k1 1111111111111111 lead backend 42 || fail 'submit 실패'
+printf 'hello   team\nworld' | receipt submit "$busy" k1 1111111111111111 team-lead backend-developer 42 || fail 'submit 실패'
 out="$(printf '{"prompt":"other text"}' | receipt confirm "$busy" k1)"; rc=$?
 [ "$rc" = 0 ] && [ -z "$out" ] && [ -f "$busy/k1.pending" ] && [ ! -e "$busy/k1.received" ] || fail '① 다른 prompt에 수신 처리됨'
 out="$(printf '{"prompt":' | receipt confirm "$busy" k1 2>&1)"; rc=$?
@@ -28,15 +28,15 @@ out="$(printf '{"prompt":"x"}' | receipt confirm "$busy" none 2>&1)"; rc=$?
 out="$(printf '{"prompt":"hello team world"}' | receipt confirm "$busy" k1)"
 [ -z "$out" ] && [ ! -e "$busy/k1.pending" ] && grep -q '^1111111111111111 ' "$busy/k1.received" || fail '① 같은 본문(공백 정규화)이 수신 처리되지 않음'
 
-# ── 세션: lead(수신 확인 미지원 파인)·backend(지원 파인) ──
+# ── 세션: team-lead(수신 확인 미지원 파인)·backend-developer(지원 파인) ──
 p="$t/proj"; mkdir -p "$p/team"
-printf 'SESSION=rc-test\nlead|claude-sonnet-5-5|high\nbackend|claude-opus-5-5|medium\n' > "$p/team/members.conf"
+printf 'SESSION=rc-test\nteam-lead|claude-sonnet-5-5|high\nbackend-developer|claude-opus-5-5|medium\n' > "$p/team/members.conf"
 tmux -f /dev/null new-session -d -s rc-test -x 200 -y 50 'sleep 600'
-tmux split-window -t rc-test:0 "cat >> '$t/backend.in'"
+tmux split-window -t rc-test:0 "cat >> '$t/backend-developer.in'"
 tmux set-option -t rc-test @project "$(realpath "$p")"
 for v in SAY_BUSY_DIR SAY_REPORT_DIR SAY_QUEUE_DIR; do tmux set-environment -t rc-test "$v" "${!v}"; done
-tmux set-option -p -t rc-test:0.0 @role lead
-tmux set-option -p -t rc-test:0.1 @role backend
+tmux set-option -p -t rc-test:0.0 @role team-lead
+tmux set-option -p -t rc-test:0.1 @role backend-developer
 tmux set-option -p -t rc-test:0.1 @team_receipt 1
 for i in 0 1; do tmux set-option -p -t "rc-test:0.$i" @team_start_state ready; done
 key="$(tmux display-message -p -t rc-test:0.1 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
@@ -45,22 +45,22 @@ run_team() { "$repo_dir/bin/team" "$@" "$p" < /dev/null 2>&1; }
 status_line() { run_team status | grep "^$1 · "; }
 
 # ── ② team status 수신 상태 ──
-status_line lead | grep -q '수신 확인 미지원(재기동 후 표시)' || fail "② 미지원 표시 없음: $(status_line lead)"
-status_line backend | grep -q '수신' && fail "② 기록 없는데 수신 상태 표시: $(status_line backend)"
-printf 'm' | receipt submit "$busy" "$key" 2222222222222222 lead backend "$(gen)"
-status_line backend | grep -q '최근 2222222222222222 제출 추정' || fail "② 제출 추정 아님: $(status_line backend)"
+status_line team-lead | grep -q '수신 확인 미지원(재기동 후 표시)' || fail "② 미지원 표시 없음: $(status_line team-lead)"
+status_line backend-developer | grep -q '수신' && fail "② 기록 없는데 수신 상태 표시: $(status_line backend-developer)"
+printf 'm' | receipt submit "$busy" "$key" 2222222222222222 team-lead backend-developer "$(gen)"
+status_line backend-developer | grep -q '최근 2222222222222222 제출 추정' || fail "② 제출 추정 아님: $(status_line backend-developer)"
 read -r a b c d e f < "$busy/$key.pending"; printf '%s %s %s %s %s %s\n' "$a" "$b" "$c" "$d" "$e" "$((f - 50))" > "$busy/$key.pending"
-status_line backend | grep -q '최근 2222222222222222 수신 미확인 — 파인 화면 확인' || fail "② 45초 경과 표시 아님: $(status_line backend)"
+status_line backend-developer | grep -q '최근 2222222222222222 수신 미확인 — 파인 화면 확인' || fail "② 45초 경과 표시 아님: $(status_line backend-developer)"
 printf '{"prompt":"m"}' | receipt confirm "$busy" "$key"
-status_line backend | grep -q '최근 2222222222222222 수신 확인' || fail "② 수신 확인 아님: $(status_line backend)"
-printf 'n' | receipt submit "$busy" "$key" 3333333333333333 lead backend "$(gen)"
-tmux respawn-pane -k -t rc-test:0.1 "cat >> '$t/backend.in'"
-status_line backend | grep -q '최근 3333333333333333 수신 미확인(파인 교체)' || fail "② 파인 교체 표시 아님: $(status_line backend)"
+status_line backend-developer | grep -q '최근 2222222222222222 수신 확인' || fail "② 수신 확인 아님: $(status_line backend-developer)"
+printf 'n' | receipt submit "$busy" "$key" 3333333333333333 team-lead backend-developer "$(gen)"
+tmux respawn-pane -k -t rc-test:0.1 "cat >> '$t/backend-developer.in'"
+status_line backend-developer | grep -q '최근 3333333333333333 수신 미확인(파인 교체)' || fail "② 파인 교체 표시 아님: $(status_line backend-developer)"
 rm -f "$busy/$key".*
 
 # ── ③~⑥ team retry 재제출 ──
-record() { python3 -I "$repo_dir/lib/team-failures.py" record "$SAY_QUEUE_DIR/failures.jsonl" "$(realpath "$p")" rc-test backend "$1" 00000000000000ff role_changed 0; }
-sent() { grep -c -- "$1" "$t/backend.in" 2>/dev/null || true; }
+record() { python3 -I "$repo_dir/lib/team-failures.py" record "$SAY_QUEUE_DIR/failures.jsonl" "$(realpath "$p")" rc-test backend-developer "$1" 00000000000000ff role_changed 0; }
+sent() { grep -c -- "$1" "$t/backend-developer.in" 2>/dev/null || true; }
 clear_busy() { rm -f "$busy/$key"; }   # 다음 retry가 큐가 아닌 즉시 전송을 타도록 직전 전송의 busy 표시를 지운다.
 
 f1="$(record 'retry once body')"
@@ -87,8 +87,8 @@ clear_busy
 # ⑤ failures에는 reason과 재제출 표시, status 실패 수에서는 재제출 항목 제외
 f3="$(record 'not retried body')"
 list="$(run_team failures)"
-grep -q "^$f1 · backend · .* · role_changed · 재제출됨 → $new1 · " <<< "$list" || fail "⑤ failures 재제출 표시 없음: $list"
-grep -q "^$f3 · backend · .* · role_changed · \"not retried body\"" <<< "$list" || fail "⑤ failures reason 표시 없음: $list"
+grep -q "^$f1 · backend-developer · .* · role_changed · 재제출됨 → $new1 · " <<< "$list" || fail "⑤ failures 재제출 표시 없음: $list"
+grep -q "^$f3 · backend-developer · .* · role_changed · \"not retried body\"" <<< "$list" || fail "⑤ failures reason 표시 없음: $list"
 run_team status | grep -q '^  전송 실패 1건' || fail "⑤ status 실패 수가 재제출 항목을 셈: $(run_team status)"
 
 # ⑥ 같은 실패 ID로 동시에 retry 둘 → say 호출 1회

@@ -54,15 +54,15 @@ output="$(prepare_codex_role_home developer "$test_dir/failed" 2>&1)"
     unset CODEX_PLUGIN_ROLES
     source "$repo_dir/team/config.codex.sh"
     base_codex_home="$test_dir/no-base"   # 상속할 기본 설정 없음
-    write_codex_role_plugins backend "$test_dir/backend"
-    write_codex_role_plugins frontend "$test_dir/frontend"
-    write_codex_role_plugins uiux "$test_dir/uiux"
-    write_codex_role_plugins reviewer "$test_dir/reviewer"
+    write_codex_role_plugins backend-developer "$test_dir/backend-developer"
+    write_codex_role_plugins frontend-developer "$test_dir/frontend-developer"
+    write_codex_role_plugins uiux-designer "$test_dir/uiux-designer"
+    write_codex_role_plugins code-reviewer "$test_dir/code-reviewer"
     CODEX_PLUGIN_ROLES['test@local']='*'
-    CODEX_PLUGIN_ROLES['shared@local']='backend reviewer'
-    write_codex_role_plugins reviewer "$test_dir/shared"
+    CODEX_PLUGIN_ROLES['shared@local']='backend-developer code-reviewer'
+    write_codex_role_plugins code-reviewer "$test_dir/shared"
     CODEX_PLUGIN_ROLES['shared@local']=''
-    write_codex_role_plugins reviewer "$test_dir/disabled"
+    write_codex_role_plugins code-reviewer "$test_dir/disabled"
 
     python3 - "$test_dir" <<'PY'
 import pathlib
@@ -71,10 +71,10 @@ import tomllib
 
 root = pathlib.Path(sys.argv[1])
 expected = {
-    'backend': {'engineering-suite-ponytail@openai-curated-remote', 'caveman@openai-curated-remote'},
-    'frontend': {'engineering-suite-ponytail@openai-curated-remote', 'caveman@openai-curated-remote'},
-    'uiux': {'product-design@openai-curated-remote', 'open-design@openai-curated-remote', 'caveman@openai-curated-remote'},
-    'reviewer': {'caveman@openai-curated-remote'},
+    'backend-developer': {'engineering-suite-ponytail@openai-curated-remote', 'caveman@openai-curated-remote'},
+    'frontend-developer': {'engineering-suite-ponytail@openai-curated-remote', 'caveman@openai-curated-remote'},
+    'uiux-designer': {'product-design@openai-curated-remote', 'open-design@openai-curated-remote', 'caveman@openai-curated-remote'},
+    'code-reviewer': {'caveman@openai-curated-remote'},
     'shared': {'caveman@openai-curated-remote', 'test@local', 'shared@local'},
     'disabled': {'caveman@openai-curated-remote', 'test@local'},
 }
@@ -83,7 +83,7 @@ for role, allowed in expected.items():
     assert config.pop('_default') == {'enabled': False}
     assert set(config) == allowed, (role, config)
     assert all(item == {'enabled': True} for item in config.values())
-for role, assigned in {'frontend': True, 'uiux': True, 'backend': False, 'reviewer': False}.items():
+for role, assigned in {'frontend-developer': True, 'uiux-designer': True, 'backend-developer': False, 'code-reviewer': False}.items():
     servers = tomllib.loads((root / role / 'config.toml').read_text()).get('mcp_servers', {})
     assert ('playwright' in servers) == assigned, (role, servers)
     if assigned:

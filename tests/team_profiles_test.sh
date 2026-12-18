@@ -19,8 +19,8 @@ parse() {
 field() { cut -d';' -f"$1" <<< "$2"; }
 
 # 역할별 공통 모델·강도 계약.
-model_of() { case "$1" in lead) echo claude-sonnet-5-5 ;; architect|reviewer) echo gpt-6.2-sol ;; backend) echo claude-opus-5-5 ;; esac; }
-effort_of() { case "$1" in lead|architect) echo high ;; *) echo medium ;; esac; }
+model_of() { case "$1" in team-lead) echo claude-sonnet-5-5 ;; architect|code-reviewer) echo gpt-6.2-sol ;; backend-developer) echo claude-opus-5-5 ;; esac; }
+effort_of() { case "$1" in team-lead|architect) echo high ;; *) echo medium ;; esac; }
 
 # ── 1. 예시별 세션·파인 순서·모델·강도 ──
 check_example() {
@@ -35,11 +35,11 @@ check_example() {
     [ "$got" = "team-example-$name;$roles;${want_agents% };${want_models% };${want_efforts% }" ] \
         || fail "$name 해석 결과: $got"
 }
-check_example small-change "lead backend reviewer"
-check_example read-only "lead backend"
-check_example planned-change "lead architect backend reviewer"
-# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. lead가 첫 행이고, verifier와 writer의 공급자가 달라야 한다.
-[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;lead writer verifier;claude claude codex;claude-sonnet-5-5 claude-opus-5-5 gpt-6.2-sol;high high medium" ] \
+check_example small-change "team-lead backend-developer code-reviewer"
+check_example read-only "team-lead backend-developer"
+check_example planned-change "team-lead architect backend-developer code-reviewer"
+# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. team-lead가 첫 행이고, doc-verifier와 tech-writer의 공급자가 달라야 한다.
+[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;team-lead tech-writer doc-verifier;claude claude codex;claude-sonnet-5-5 claude-opus-5-5 gpt-6.2-sol;high high medium" ] \
     || fail "interview-prep 해석 결과: $(parse "$ex/interview-prep.conf")"
 
 # 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
@@ -55,7 +55,7 @@ done
 
 # ── 2. 프로젝트 우선 선택과 공급자 요구값 (임시 기본 설정·임시 프로젝트) ──
 fake_repo="$test_dir/repo"; mkdir -p "$fake_repo/team"
-printf 'SESSION=default-only\nlead|claude-sonnet-5-5|high\n' > "$fake_repo/team/members.conf"
+printf 'SESSION=default-only\nteam-lead|claude-sonnet-5-5|high\n' > "$fake_repo/team/members.conf"
 default_sum="$(sha256sum "$fake_repo/team/members.conf")"
 load_project() {
     # 예시를 새 임시 프로젝트의 team/members.conf로 두고 setup_load_team 결과를 출력한다.
@@ -75,14 +75,14 @@ mkdir -p "$test_dir/proj-none"
     || fail "프로젝트 설정이 없을 때 기본값을 읽지 않음"
 [ "$(sha256sum "$fake_repo/team/members.conf")" = "$default_sum" ] || fail "기본 설정이 바뀜"
 
-# 독립 리뷰가 필요한 구성(수정·설계)은 작성자와 다른 reviewer 역할을 갖는다.
+# 독립 리뷰가 필요한 구성(수정·설계)은 작성자와 다른 code-reviewer 역할을 갖는다.
 for name in small-change planned-change; do
-    grep -qx 'reviewer|gpt-6.2-sol|medium' "$ex/$name.conf" || fail "$name에 독립 reviewer 없음"
+    grep -qx 'code-reviewer|gpt-6.2-sol|medium' "$ex/$name.conf" || fail "$name에 독립 code-reviewer 없음"
 done
 
 # ── 3. 한 요인 비교 입력 ──
-# 모델 비교: 3역할 예시에서 backend 모델 한 줄만 바꾼 사본은 모델 배열의 backend 항목만 달라야 한다.
-sed 's/^backend|claude-opus-5-5|medium$/backend|claude-sonnet-5-5|medium/' "$ex/small-change.conf" > "$test_dir/variant.conf"
+# 모델 비교: 3역할 예시에서 backend-developer 모델 한 줄만 바꾼 사본은 모델 배열의 backend-developer 항목만 달라야 한다.
+sed 's/^backend-developer|claude-opus-5-5|medium$/backend-developer|claude-sonnet-5-5|medium/' "$ex/small-change.conf" > "$test_dir/variant.conf"
 base="$(parse "$ex/small-change.conf")"; variant="$(parse "$test_dir/variant.conf")"
 [ "$(diff <(tr ';' '\n' <<< "$base") <(tr ';' '\n' <<< "$variant") | grep -c '^[<>]')" -eq 2 ] || fail "모델 사본에서 모델 외 항목이 바뀜"
 [ "$(field 4 "$variant")" = "claude-sonnet-5-5 claude-sonnet-5-5 gpt-6.2-sol" ] || fail "모델 사본 모델 배열: $(field 4 "$variant")"
@@ -91,17 +91,23 @@ for i in 1 2 3 5; do [ "$(field "$i" "$base")" = "$(field "$i" "$variant")" ] ||
 for name in small-change read-only; do
     while IFS= read -r row; do
         grep -qxF "$row" "$ex/planned-change.conf" || fail "$name 행이 4역할 기준과 다름: $row"
-    done < <(grep -E '^[a-z]+\|' "$ex/$name.conf")
+    done < <(grep -E '^[a-z-]+\|' "$ex/$name.conf")
 done
 
 [ "$(sha256sum "$repo_dir/team/members.conf")" = "$before" ] || fail "저장소 team/members.conf가 바뀜"
 
-# lead는 필수이며 첫 행에만 둘 수 있다. 어기면 기동 전에 거부한다.
+# team-lead는 필수이며 첫 행에만 둘 수 있다. 어기면 기동 전에 거부한다.
 lead_proj="$(mktemp -d)"; mkdir "$lead_proj/team"
-for conf in 'writer|claude-opus-5-5|high' 'writer|claude-opus-5-5|high\nlead|claude-sonnet-5-5|high'; do
+for conf in 'tech-writer|claude-opus-5-5|high' 'tech-writer|claude-opus-5-5|high\nteam-lead|claude-sonnet-5-5|high'; do
     printf "SESSION=t\n$conf\n" > "$lead_proj/team/members.conf"
-    out="$(bash "$repo_dir/setup-team.sh" "$lead_proj" 2>&1)" && fail "lead 규칙 위반 팀이 기동됨: $conf"
-    grep -q 'lead는 필수' <<< "$out" || fail "lead 규칙 거부 메시지 없음: $conf"
+    out="$(bash "$repo_dir/setup-team.sh" "$lead_proj" 2>&1)" && fail "team-lead 규칙 위반 팀이 기동됨: $conf"
+    grep -q 'team-lead는 필수' <<< "$out" || fail "team-lead 규칙 거부 메시지 없음: $conf"
 done
+# 개명 전 역할 이름은 거부하고 새 이름을 알려 준다. 남은 옛 지침 파일은 새 이름으로 옮기라고 경고한다.
+printf 'SESSION=t\nteam-lead|claude-sonnet-5-5|high\nuiux|gpt-6.2-sol|medium\n' > "$lead_proj/team/members.conf"
+mkdir "$lead_proj/team/roles"; touch "$lead_proj/team/roles/lead.md"
+out="$(bash "$repo_dir/setup-team.sh" "$lead_proj" 2>&1)" && fail "옛 역할 이름 팀이 기동됨"
+grep -q 'uiux→uiux-designer' <<< "$out" || fail "옛 역할 이름 안내 없음: $out"
+grep -q 'team/roles/lead.md은 더 이상 읽지 않습니다. team/roles/team-lead.md' <<< "$out" || fail "옛 지침 파일 경고 없음: $out"
 rm -rf "$lead_proj"
 echo "PASS: team_profiles_test"

@@ -32,10 +32,21 @@ for f in "${codex_agents[@]}"; do
     grep -q '^model = ".\+"' "$f" || fail "$stem: model 없음"
 done
 
-# uiux 지침의 호출명이 배포되는 Codex 정의와 일치하는지 확인한다.
-visual_agent="$repo_dir/.codex/agents/visual-reviewer.toml"
-grep -qx 'name = "visual-reviewer"' "$visual_agent" || fail 'visual-reviewer 호출명 불일치'
-grep -qF '`visual-reviewer`' "$repo_dir/team/roles/uiux.md" || fail 'uiux 지침에 visual-reviewer 호출명 없음'
+# uiux-designer 지침의 호출명이 배포되는 Codex 정의와 일치하는지 확인한다.
+visual_agent="$repo_dir/.codex/agents/design-qa.toml"
+grep -qx 'name = "design-qa"' "$visual_agent" || fail 'design-qa 호출명 불일치'
+grep -qF '`design-qa`' "$repo_dir/team/roles/uiux-designer.md" || fail 'uiux-designer 지침에 design-qa 호출명 없음'
+
+# 두 공급자의 researcher는 같은 보고 형식을 쓰며 Codex 역할에서 직접 호출한다.
+codex_researcher="$repo_dir/.codex/agents/researcher.toml"
+grep -qx 'name = "researcher"' "$codex_researcher" || fail 'Codex researcher 호출명 불일치'
+research_report() { sed -n '/^## 보고 형식/,$p' "$1" | sed '/^"""$/d'; }
+diff -u <(research_report "$repo_dir/.claude/agents/researcher.md") \
+    <(research_report "$codex_researcher") || fail 'researcher 보고 형식 불일치'
+for role in architect doc-verifier; do
+    grep -F 'researcher` 서브에이전트를 직접 호출' "$repo_dir/team/roles/$role.md" |
+        grep -qF '`.codex/agents/researcher.toml`' || fail "$role 지침에 Codex researcher 직접 호출 없음"
+done
 
 # 복사 블록: 새 파일만 복사하고 git 제외 목록에 올리며, 기존 파일은 덮어쓰지 않는다.
 block="$(sed -n '/^# 서브에이전트 정의/,/^fi$/p' "$repo_dir/setup-team.sh")"
@@ -49,24 +60,54 @@ copy "$proj"
 for f in "${agents[@]}"; do [ -f "$proj/.claude/agents/$(basename "$f")" ] || fail "$(basename "$f") 복사 안 됨"; done
 exclude="$proj/.git/info/exclude"
 ! grep -q 'researcher.md' "$exclude" || fail '기존 파일을 제외 목록에 올림'
-grep -qx '/.claude/agents/test-runner.md' "$exclude" || fail '복사한 파일이 제외 목록에 없음'
+grep -qx '/.claude/agents/test-engineer.md' "$exclude" || fail '복사한 파일이 제외 목록에 없음'
 copy "$proj"
-[ "$(grep -c 'test-runner.md' "$exclude")" = 1 ] || fail '제외 목록에 중복 등록'
+[ "$(grep -c 'test-engineer.md' "$exclude")" = 1 ] || fail '제외 목록에 중복 등록'
 
 # 복사한 그대로인 파일은 원본이 바뀌면 갱신하고, 사용자가 고친 파일은 그대로 둔다.
 src="$test_dir/src"; mkdir -p "$src/.claude/agents"; cp "${agents[@]}" "$src/.claude/agents/"
 copy_from() { mkdir -p "$1/.team"; SCRIPT_DIR="$src" PROJECT_DIR="$1" TEAM_SKILLS_ROOT="$1/.team" bash -ec 'declare -A USED_AGENTS=([claude]=1 [codex]=1); '"$block"; }
 up="$test_dir/up"; mkdir "$up"; copy_from "$up"
-echo edited >> "$up/.claude/agents/browser-checker.md"
-echo v2 >> "$src/.claude/agents/test-runner.md"; echo v2 >> "$src/.claude/agents/browser-checker.md"
+echo edited >> "$up/.claude/agents/web-qa.md"
+echo v2 >> "$src/.claude/agents/test-engineer.md"; echo v2 >> "$src/.claude/agents/web-qa.md"
 copy_from "$up"
-cmp -s "$src/.claude/agents/test-runner.md" "$up/.claude/agents/test-runner.md" || fail '복사본이 새 버전으로 갱신 안 됨'
-[ "$(tail -1 "$up/.claude/agents/browser-checker.md")" = edited ] || fail '사용자가 고친 파일을 덮어씀'
-echo v3 >> "$src/.claude/agents/test-runner.md"; copy_from "$up"
-cmp -s "$src/.claude/agents/test-runner.md" "$up/.claude/agents/test-runner.md" || fail '두 번째 갱신 안 됨'
+cmp -s "$src/.claude/agents/test-engineer.md" "$up/.claude/agents/test-engineer.md" || fail '복사본이 새 버전으로 갱신 안 됨'
+[ "$(tail -1 "$up/.claude/agents/web-qa.md")" = edited ] || fail '사용자가 고친 파일을 덮어씀'
+echo v3 >> "$src/.claude/agents/test-engineer.md"; copy_from "$up"
+cmp -s "$src/.claude/agents/test-engineer.md" "$up/.claude/agents/test-engineer.md" || fail '두 번째 갱신 안 됨'
+
+# 통합 이전에 배포한 복사본은 제거하고, 사용자가 수정한 정의는 보존한다.
+for old in test-runner.md test-writer.md; do
+    old_file="$up/.claude/agents/$old"
+    printf 'old definition\n' > "$old_file"
+    printf '%s %s\n' "$old" "$(sha256sum < "$old_file" | cut -d' ' -f1)" >> "$up/.team/agents-claude.owned"
+done
+echo edited >> "$up/.claude/agents/test-writer.md"
+copy_from "$up"
+[ ! -e "$up/.claude/agents/test-runner.md" ] || fail '통합된 기존 정의가 남아 있음'
+[ "$(tail -1 "$up/.claude/agents/test-writer.md")" = edited ] || fail '사용자가 수정한 기존 정의를 지움'
 
 for f in "${codex_agents[@]}"; do [ -f "$proj/.codex/agents/$(basename "$f")" ] || fail "$(basename "$f") Codex 정의 복사 안 됨"; done
 grep -qx "/.codex/agents/$(basename "${codex_agents[0]}")" "$exclude" || fail 'Codex 정의가 제외 목록에 없음'
+
+# Codex만 기동하는 프로젝트에서도 researcher 정의를 배포한다.
+codex_only="$test_dir/codex-only"
+mkdir -p "$codex_only/.team"
+SCRIPT_DIR="$repo_dir" PROJECT_DIR="$codex_only" TEAM_SKILLS_ROOT="$codex_only/.team" \
+    bash -ec 'declare -A USED_AGENTS=([codex]=1); '"$block"
+cmp -s "$codex_researcher" "$codex_only/.codex/agents/researcher.toml" || fail 'Codex 전용 프로젝트에 researcher 복사 안 됨'
+[ ! -e "$codex_only/.claude/agents/researcher.md" ] || fail 'Codex 전용 프로젝트에 Claude 정의를 복사함'
+
+# 개명하기 전에 배포한 정의는 새 파일이 설치되면 두 공급자 모두 정리한다.
+for old in .claude/agents/browser-checker.md .codex/agents/visual-reviewer.toml; do
+    old_file="$proj/$old"
+    printf 'old definition\n' > "$old_file"
+    provider="${old%%/*}"
+    printf '%s %s\n' "${old##*/}" "$(sha256sum < "$old_file" | cut -d' ' -f1)" >> "$proj/.team/agents-${provider#.}.owned"
+done
+copy "$proj"
+[ ! -e "$proj/.claude/agents/browser-checker.md" ] || fail '개명한 Claude 정의가 남아 있음'
+[ ! -e "$proj/.codex/agents/visual-reviewer.toml" ] || fail '개명한 Codex 정의가 남아 있음'
 
 # git이 아닌 프로젝트에서도 복사는 된다. ai-setup 자체에는 복사하지 않는다.
 mkdir "$test_dir/plain"; copy "$test_dir/plain"
