@@ -109,6 +109,16 @@ copy "$proj"
 [ ! -e "$proj/.claude/agents/browser-checker.md" ] || fail '개명한 Claude 정의가 남아 있음'
 [ ! -e "$proj/.codex/agents/visual-reviewer.toml" ] || fail '개명한 Codex 정의가 남아 있음'
 
+# .claude나 .claude/agents가 symlink면 링크 대상에 쓰지 않고 경고한다.
+for link in .claude .claude/agents; do
+    lp="$test_dir/link-${link//\//-}"; target="$test_dir/target-${link//\//-}"
+    mkdir -p "$target" "$lp/$(dirname "$link")"; ln -s "$target" "$lp/$link"
+    out="$(copy "$lp")"
+    [ -z "$(ls -A "$target")" ] || fail "$link symlink 대상에 씀"
+    grep -q 'symlink' <<< "$out" || fail "$link symlink 경고 없음"
+    [ -f "$lp/.codex/agents/researcher.toml" ] || fail "$link symlink 때 Codex 복사까지 건너뜀"
+done
+
 # git이 아닌 프로젝트에서도 복사는 된다. ai-setup 자체에는 복사하지 않는다.
 mkdir "$test_dir/plain"; copy "$test_dir/plain"
 [ -f "$test_dir/plain/.claude/agents/researcher.md" ] || fail 'git 아닌 프로젝트에 복사 안 됨'

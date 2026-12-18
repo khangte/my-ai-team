@@ -1008,6 +1008,11 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
     for agent_kind in claude:md codex:toml; do
         agent_provider="${agent_kind%%:*}" agent_ext="${agent_kind##*:}"
         [ -n "${USED_AGENTS[$agent_provider]:-}" ] && [ -d "$SCRIPT_DIR/.$agent_provider/agents" ] || continue
+        # 폴더가 symlink면 cp가 링크를 따라 프로젝트 밖에 쓰므로 복사하지 않는다.
+        if [ -L "$PROJECT_DIR/.$agent_provider" ] || [ -L "$PROJECT_DIR/.$agent_provider/agents" ]; then
+            echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/.$agent_provider 또는 그 agents 폴더가 symlink라 서브에이전트 정의를 복사하지 않습니다${NC}"
+            continue
+        fi
         mkdir -p "$PROJECT_DIR/.$agent_provider/agents"
         # 복사본의 "이름 sha256" 기록. 기록과 같은(복사한 그대로인) 파일만 새 버전으로 갱신한다.
         agents_owned="$TEAM_SKILLS_ROOT/agents-$agent_provider.owned" agents_owned_new=""
