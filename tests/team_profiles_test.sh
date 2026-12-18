@@ -38,8 +38,8 @@ check_example() {
 check_example small-change "lead backend reviewer"
 check_example read-only "lead backend"
 check_example planned-change "lead architect backend reviewer"
-# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. 첫 행 writer가 lead를 겸하고, verifier와 공급자가 달라야 한다.
-[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;writer verifier;claude codex;claude-opus-5-5 gpt-6.2-sol;high medium" ] \
+# interview-prep은 구성 비교 대상이 아니라 역할 계약 밖의 모델을 쓴다. lead가 첫 행이고, verifier와 writer의 공급자가 달라야 한다.
+[ "$(parse "$ex/interview-prep.conf")" = "team-example-interview-prep;lead writer verifier;claude claude codex;claude-sonnet-5-5 claude-opus-5-5 gpt-6.2-sol;high high medium" ] \
     || fail "interview-prep 해석 결과: $(parse "$ex/interview-prep.conf")"
 
 # 세션명은 비어 있지 않고 예시끼리 다르며, 한 예시 안에서 역할이 겹치지 않는다.
@@ -95,4 +95,13 @@ for name in small-change read-only; do
 done
 
 [ "$(sha256sum "$repo_dir/team/members.conf")" = "$before" ] || fail "저장소 team/members.conf가 바뀜"
+
+# lead는 필수이며 첫 행에만 둘 수 있다. 어기면 기동 전에 거부한다.
+lead_proj="$(mktemp -d)"; mkdir "$lead_proj/team"
+for conf in 'writer|claude-opus-5-5|high' 'writer|claude-opus-5-5|high\nlead|claude-sonnet-5-5|high'; do
+    printf "SESSION=t\n$conf\n" > "$lead_proj/team/members.conf"
+    out="$(bash "$repo_dir/setup-team.sh" "$lead_proj" 2>&1)" && fail "lead 규칙 위반 팀이 기동됨: $conf"
+    grep -q 'lead는 필수' <<< "$out" || fail "lead 규칙 거부 메시지 없음: $conf"
+done
+rm -rf "$lead_proj"
 echo "PASS: team_profiles_test"

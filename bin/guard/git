@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 0번 파인(조정 역할)이 아닌 팀 파인의 PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다.
+# 0번 파인(lead)이 아닌 팀 파인의 PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다.
 # ai-setup-guard
 # shortcut: 절대 경로(/usr/bin/git) 호출과 `git -c alias.x=commit x` 같은 alias 우회는 막지 못한다. 우회가 문제되면 PreToolUse 훅을 더한다.
 self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,7 +17,7 @@ done
 
 case "$sub" in
     commit|commit-tree|merge|cherry-pick|revert|am|rebase|pull)
-        echo "git $sub 차단: 커밋은 0번 파인(조정 역할)만 한다. 변경은 워킹트리에 두고 보고한다." >&2
+        echo "git $sub 차단: 커밋은 0번 파인(lead)만 한다. 변경은 워킹트리에 두고 보고한다." >&2
         exit 1 ;;
 esac
 

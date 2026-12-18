@@ -77,14 +77,11 @@ fi
 # TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비·재기동한다.
 # 아래 준비·기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다. lead 팀원 표는 전체 명단을 쓴다.
 TEAM_MEMBER_NAMES=("${MEMBER_NAMES[@]}")
-# 첫 행(0번 파인)이 조정 역할이다. say의 lead 주소는 이 파인으로 간다.
-COORD_ROLE="${TEAM_MEMBER_NAMES[0]}"
-for i in "${!TEAM_MEMBER_NAMES[@]}"; do
-    if [ "$i" -gt 0 ] && [ "${TEAM_MEMBER_NAMES[$i]}" = lead ]; then
-        echo -e "${RED}❌ lead는 첫 행(0번 파인)에만 둘 수 있습니다. $members_file을 확인하세요.${NC}" >&2
-        exit 1
-    fi
-done
+# lead는 필수이며 첫 행(0번 파인)에만 둔다. say의 lead 주소·보고·커밋 권한이 이 파인에 묶인다.
+if [ "${TEAM_MEMBER_NAMES[0]}" != lead ] || printf '%s\n' "${TEAM_MEMBER_NAMES[@]:1}" | grep -qx lead; then
+    echo -e "${RED}❌ lead는 필수이며 첫 행(0번 파인)에만 둘 수 있습니다. $members_file을 확인하세요.${NC}" >&2
+    exit 1
+fi
 RESTART_ROLE="${TEAM_RESTART_ROLE:-}"
 RESTART_INDEX="" RESTART_PANE=""
 if [ -n "$RESTART_ROLE" ]; then
@@ -237,7 +234,7 @@ codex_plugin_cache() {
 
 # ── 유틸: Stop 시점 종료 신호 커맨드 조립 (Claude·Codex 공용) ──
 stop_hook_cmd_for_role() {
-    # 조정 역할(0번 파인) 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
+    # lead 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
     local role="$1" pane_id="$2" state_key="$3"
     # watcher가 종료돼도 입력창 준비 후 tmux 서버가 큐를 다시 가동한다.
     local drain_inner
@@ -251,7 +248,7 @@ stop_hook_cmd_for_role() {
     RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
     # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
     STOP_DRAIN_CMD="$drain_cmd"
-    if [ "$role" = "${COORD_ROLE:-lead}" ]; then
+    if [ "$role" = lead ]; then
         STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
     else
         # 보고 마커는 턴마다 소비한다.
@@ -461,9 +458,8 @@ handoff_rows() {
     # 사용법: handoff_rows <인계 표 파일> <역할> <"공백으로 구분한 팀 명단">
     # 제목 줄을 빼고 표 밖 줄은 그대로, 표는 머리 두 줄과 남는 행만 출력한다.
     # 발신·수신 칸(역할을 /로 나열, *는 누구나)에서 팀에 없는 역할을 지우고, 한 칸이라도 비면 행을 버린다.
-    # 조정 역할은 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
-    # lead는 조정 역할의 주소이므로 첫 행 역할 이름과 관계없이 팀에 있는 것으로 본다.
-    awk -F'|' -v role="$2" -v coord="${COORD_ROLE:-lead}" -v team=" $3 lead " '
+    # lead는 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
+    awk -F'|' -v role="$2" -v team=" $3 " '
         function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
         function keep(cell,   n, i, a, out) {
             n = split(cell, a, "/"); out = ""
@@ -479,7 +475,7 @@ handoff_rows() {
         {
             from = keep(trim($3)); to = keep(trim($4))
             if (from == "" || to == "") next
-            if (role != coord && !has(from) && !has(to)) next
+            if (role != "lead" && !has(from) && !has(to)) next
             print "| " trim($2) " | " from " | " to " | " trim($5) " |"
         }' "$1"
 }
@@ -510,15 +506,10 @@ role_prompt_content() {
         content+=$'\n\n'"## 인계 (자동 생성)"$'\n\n'"현재 팀: $(IFS=,; printf '%s' "${names[*]}" | sed 's/,/, /g')"$'\n\n'
         content+="$(handoff_rows "$handoffs" "$role" "${names[*]}")"
     fi
-    if [ "$role" = "${COORD_ROLE:-lead}" ]; then
-        # lead가 아닌 역할이 0번 파인에 있으면 lead 업무도 맡는다는 것을 알린다.
-        [ "$role" = lead ] || content+=$'\n\n'"## 조정 역할 (자동 생성)
-
-이 파인(0번)은 이 팀의 lead 역할도 맡는다. 다른 역할의 \`say lead\` 보고, 차단 보고, 자동 종료 신호가 이 파인으로 온다.
-작업을 팀원에게 배정하고, 결과를 모아 사용자에게 보고한다. 사용자와 직접 대화하고 커밋할 수 있다. 위 역할 지침이 lead 업무와 다르면 역할 지침을 따른다."
+    if [ "$role" = lead ]; then
         content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
         for ((m = 0; m < ${#names[@]}; m++)); do
-            [ "${names[$m]}" != "$role" ] || continue
+            [ "${names[$m]}" != lead ] || continue
             content+=$'\n'"| ${names[$m]} | say ${names[$m]} \"...\" |"
         done
     fi
@@ -529,7 +520,7 @@ role_path() {
     # 사용법: role_path <역할>
     # 0번 파인이 아닌 역할은 커밋을 막는 git 래퍼(bin/guard)를 PATH 앞에 둔다.
     local path="${TEAM_PATH:-$PATH}"
-    [ "$1" = "${COORD_ROLE:-lead}" ] || path="$BIN_DIR/guard:$path"
+    [ "$1" = lead ] || path="$BIN_DIR/guard:$path"
     printf '%s' "$path"
 }
 
@@ -583,7 +574,7 @@ start_claude_in_pane() {
 
     # 상태 경로·명령에 따옴표나 백슬래시가 있어도 깨지지 않게 직렬화는 python3 json에 맡긴다.
     local settings_file="$RUNTIME_DIR/${role}.settings.json"
-    SETTINGS_ROLE="$role" SETTINGS_COORD_ROLE="${COORD_ROLE:-lead}" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
+    SETTINGS_ROLE="$role" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
     SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" SETTINGS_PLAYWRIGHT="$playwright" \
     SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" \
         python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
@@ -618,8 +609,8 @@ settings = {
 if env["SETTINGS_PLAYWRIGHT"]:
     settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
     settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
-# 조정 역할의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
-if env["SETTINGS_ROLE"] == env["SETTINGS_COORD_ROLE"]:
+# lead의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
+if env["SETTINGS_ROLE"] == "lead":
     settings["permissions"] = {"deny": ["Bash(tmux send-keys:*)"]}
 enabled = {}
 marketplaces = {}

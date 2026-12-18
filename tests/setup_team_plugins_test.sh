@@ -877,36 +877,30 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
     expect_not_in '## 인계' "$(render lead)"
 )
 
-# ── 첫 행이 lead가 아닌 조정 역할 ─────────────────────────────
+# ── lead만 종료 신호 생략·팀원 배분 표를 갖는다 ──────────────────
 (
-    PROJECT_DIR="$test_dir/cproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(writer reviewer verifier) COORD_ROLE=writer
+    PROJECT_DIR="$test_dir/cproj" TEAM_DIR="$repo_dir/team" MEMBER_NAMES=(lead reviewer verifier)
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR"; printf '# role body\n' > "$test_dir/role.md"
-    wr="$(role_prompt_content "$test_dir/role.md" writer "$PROJECT_DIR")"
+    ld="$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"
     rs="$(role_prompt_content "$test_dir/role.md" reviewer "$PROJECT_DIR")"
-    expect_in '## 조정 역할 (자동 생성)' "$wr"
-    expect_in '| reviewer | say reviewer "..." |' "$wr"
-    expect_not_in '| writer | say writer' "$wr"
-    expect_not_in '## 조정 역할' "$rs"; expect_not_in '## 팀원 배분' "$rs"
-    # lead 주소 행은 lead 행이 없어도 남는다.
-    expect_in '| * | lead |' "$wr"
-    # 조정 역할만 자동 종료 신호를 보내지 않고, 다른 역할은 lead 주소로 보낸다.
+    expect_in '| reviewer | say reviewer "..." |' "$ld"
+    expect_not_in '| lead | say lead' "$ld"
+    expect_not_in '## 조정 역할' "$ld"; expect_not_in '## 팀원 배분' "$rs"
+    # lead만 자동 종료 신호를 보내지 않고, 다른 역할은 lead 주소로 보낸다.
     SESSION=demo BIN_DIR=/b BUSY_STATE_DIR=/s REPORT_STATE_DIR=/r
-    stop_hook_cmd_for_role writer 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
+    stop_hook_cmd_for_role lead 0.0 k; expect_not_in '(자동)' "$STOP_HOOK_CMD"
     stop_hook_cmd_for_role reviewer 0.1 k; expect_in 'demo:lead' "$STOP_HOOK_CMD"
     expect_in 'stop-children' "$STOP_HOOK_CMD"; expect_not_in 'pgrep' "$STOP_HOOK_CMD"
     # 잘못된 STOP_CHILD_MAX_AGE는 기본값으로 바뀌어 훅 구문이 깨지지 않는다.
     STOP_CHILD_MAX_AGE='1; rm -rf x )' stop_hook_cmd_for_role reviewer 0.1 k
     bash -n <<< "$STOP_HOOK_CMD" || fail '잘못된 STOP_CHILD_MAX_AGE가 훅 구문을 깨뜨림'
     expect_not_in 'rm -rf x' "$STOP_HOOK_CMD"
-    # lead 행이 없어도 기존 기본값(lead)은 그대로다.
-    unset COORD_ROLE
-    expect_not_in '## 조정 역할' "$(role_prompt_content "$test_dir/role.md" lead "$PROJECT_DIR")"
 )
 
 # ── 공통 지침 주입·0번 파인 외 커밋 차단 ─────────────────────────
 (
-    PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" SCRIPT_DIR="$test_dir/gscript" MEMBER_NAMES=(writer reviewer) COORD_ROLE=writer
+    PROJECT_DIR="$test_dir/gproj" TEAM_DIR="$test_dir/gteam" SCRIPT_DIR="$test_dir/gscript" MEMBER_NAMES=(lead reviewer)
     unset TEAM_MEMBER_NAMES
     mkdir -p "$PROJECT_DIR/team" "$TEAM_DIR" "$SCRIPT_DIR/lib"; printf '# role body\n' > "$test_dir/role.md"
     printf '핵심 지침본\n' > "$SCRIPT_DIR/lib/team-core.md"
@@ -919,10 +913,9 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
     [ "$(grep -c '핵심 지침본' <<< "$out")" = 1 ] || fail '핵심 지침이 중복됨'
     # 프로젝트 team/common.md가 있으면 설정 단계가 무시 경고를 낸다.
     grep -qF 'team/common.md 는 무시됩니다' "$script" || fail 'team/common.md 무시 경고 없음'
-    expect_in '커밋할 수 있다' "$(role_prompt_content "$test_dir/role.md" writer "$PROJECT_DIR")"
     # 0번 파인만 guard가 PATH에 없다.
     BIN_DIR=/b TEAM_PATH=/usr/bin
-    [ "$(role_path writer)" = /usr/bin ] || fail '조정 역할 PATH에 guard가 있음'
+    [ "$(role_path lead)" = /usr/bin ] || fail 'lead PATH에 guard가 있음'
     [ "$(role_path reviewer)" = /b/guard:/usr/bin ] || fail '팀원 PATH에 guard가 없음'
     # guard는 커밋 계열만 막고 나머지는 실제 git으로 넘긴다.
     repo="$test_dir/grepo"; git init -q "$repo"
