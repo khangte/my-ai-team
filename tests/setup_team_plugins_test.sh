@@ -698,7 +698,20 @@ tmux() {
             case "$*" in
                 *" cd "*) echo booting > "$st.phase"; echo 0 > "$st.n" ;;
                 *"-l /hooks"*) [ "$(cat "$st.phase")" != trust ] || echo "hooks_in_trust_dialog" >> "$st.bad"; echo typed > "$st.phase"; echo 0 > "$st.n" ;;
-                *" Enter") if [ "$(cat "$st.phase")" = trust ]; then printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase"; touch "$st.trust_accepted"; elif [ "$(cat "$st.phase")" = shown ]; then echo entered > "$st.phase"; echo 0 > "$st.n"; else echo "enter_early:$(cat "$st.phase")" >> "$st.bad"; fi ;;
+                *" Enter")
+                    case "$(cat "$st.phase")" in
+                        trust)
+                            touch "$st.trust_accepted"
+                            if [ -n "${preserve_hooks:-}" ]; then
+                                printf '› /hooks  view and manage lifecycle hooks\n› /hooks\n' > "$screen_file"
+                                echo shown > "$st.phase"
+                            else
+                                printf 'Ask Codex to do anything\n' > "$screen_file"
+                                echo ready > "$st.phase"
+                            fi ;;
+                        shown) echo entered > "$st.phase"; echo 0 > "$st.n" ;;
+                        *) echo "enter_early:$(cat "$st.phase")" >> "$st.bad" ;;
+                    esac ;;
                 *"-l t") [ "$(cat "$st.phase")" = menu ] && touch "$st.trusted" || echo "t_early:$(cat "$st.phase")" >> "$st.bad" ;;
                 *" Escape") printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase" ;;
             esac ;;
@@ -724,6 +737,11 @@ trust_dialog=1 run_stateful || fail '신뢰 대화상자 기동 실패'
 late_trust=1 run_stateful || fail '늦게 뜬 폴더 신뢰 대화상자 처리 실패'
 [ -e "$st.trust_accepted" ] && [ -e "$st.trusted" ] || fail '늦은 폴더 신뢰 이후 /hooks 재시도 누락'
 [ ! -e "$st.bad" ] || fail "늦은 신뢰 대화상자 처리 중 키 오류: $(cat "$st.bad")"
+
+# 폴더 신뢰 직후 빈 안내 대신 이미 입력된 /hooks가 보일 수 있다.
+late_trust=1 preserve_hooks=1 run_stateful || fail '신뢰 이후 입력창에 남은 /hooks 처리 실패'
+[ -e "$st.trust_accepted" ] && [ -e "$st.trusted" ] || fail '남아 있던 /hooks 메뉴 처리 누락'
+[ ! -e "$st.bad" ] || fail "남아 있던 /hooks 처리 중 키 오류: $(cat "$st.bad")"
 
 if menu_never=1 run_stateful; then fail '메뉴 미개방이 기동 성공으로 처리됨'; fi
 [ ! -e "$st.trusted" ] || fail '메뉴가 안 열렸는데 t 전송'

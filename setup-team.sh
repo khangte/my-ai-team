@@ -785,8 +785,8 @@ start_codex_in_pane() {
     # 낮은 파인에서는 대화상자 제목이 잘려도 신뢰 선택지가 남는다.
     local trust_pattern='Do you trust the contents\|Trust this folder?\|1\. Trust and continue'
     local ready_pattern='Ask Codex to do anything'
-    local hooks_pattern='^[[:space:]]*› /hooks'
-    local menu_pattern='Lifecycle hooks from\|t trust all'
+    local hooks_pattern='^[[:space:]]*› /hooks[[:space:]]*$'
+    local menu_pattern='Lifecycle hooks from\|t trust all\|enter details · esc close'
     local screen hooks_try
 
     if ! wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 30; then
@@ -800,16 +800,22 @@ start_codex_in_pane() {
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
         if grep -q "$trust_pattern" <<< "$screen"; then
             tmux send-keys -t "$pane" Enter || return 1
-            if ! wait_for_pane "$pane" "$ready_pattern" 10; then
-                echo -e "${RED}⚠️  Codex 폴더 신뢰 확인 후 입력 화면이 뜨지 않았습니다: $pane${NC}" >&2
-                return 1
+            # 신뢰 화면으로 전환되기 직전에 입력한 /hooks가 입력창에 남을 수 있다.
+            if ! wait_for_pane "$pane" "$ready_pattern\|$hooks_pattern" 10; then
+                echo -e "${RED}⚠️  Codex 폴더 신뢰 확인 후 입력창을 찾지 못했습니다: $pane${NC}" >&2
+                break
             fi
+            screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+            grep -q "$trust_pattern" <<< "$screen" && continue
         fi
 
-        tmux send-keys -t "$pane" C-u
-        tmux send-keys -t "$pane" -l "/hooks"
-        wait_for_pane "$pane" "$trust_pattern\|$hooks_pattern" 5 || continue
-        screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+        # 설명이 붙은 자동완성 줄이 아니라 실제 입력줄에 /hooks가 있는지 확인한다.
+        if ! grep -q "$hooks_pattern" <<< "$screen"; then
+            tmux send-keys -t "$pane" C-u
+            tmux send-keys -t "$pane" -l "/hooks"
+            wait_for_pane "$pane" "$trust_pattern\|$hooks_pattern" 5 || continue
+            screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
+        fi
         grep -q "$trust_pattern" <<< "$screen" && continue
         grep -q "$hooks_pattern" <<< "$screen" || continue
 
