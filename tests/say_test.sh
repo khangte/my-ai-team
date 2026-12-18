@@ -61,6 +61,20 @@ EOF
 chmod +x "$test_dir/bin/tmux"
 
 export PATH="$test_dir/bin:$PATH"
+
+# tmux 대역의 응답은 동기적이다. say 내부의 제출·재시도 간격만 줄인다.
+# 테스트의 폴링과 say의 busy·락 대기는 실제 시간으로 유지한다.
+export SAY_TEST_SCRIPT="$repo_dir/bin/say"
+sleep() {
+    if [ "$0" = "$SAY_TEST_SCRIPT" ]; then
+        case "$1" in
+            0.2|0.3|1) command sleep 0.01; return ;;
+        esac
+    fi
+    command sleep "$@"
+}
+export -f sleep
+
 export SAY_BUSY_DIR="$test_dir/busy"
 export SAY_REPORT_DIR="$test_dir/report"
 # 큐 줄 형식(id, 역할·프로젝트 대조 없음, 본문)으로 적재한다.
@@ -204,10 +218,15 @@ FAKE_CAPTURE_SCREEN=$'› delivered footer message\n› \n  delivered footer mes
     "$repo_dir/bin/say" demo:0.1 'delivered footer message'
 
 # 8자 이상 메시지가 마지막 입력 프롬프트에 남아 있으면 실패해야 한다.
+residue_warning="say: WARNING - 'demo:0.1'에 메시지가 전달되지 않고 입력창에 남아있는 것으로 보입니다"
 for prompt in '>' '›'; do
-    if FAKE_CAPTURE_SCREEN="  $prompt 12345678" SAY_NOWAIT=1 \
-        "$repo_dir/bin/say" demo:0.1 '12345678'; then
-        echo "입력 프롬프트 잔류를 감지하지 못했습니다: $prompt" >&2
+    if warning="$(FAKE_CAPTURE_SCREEN="  $prompt 12345678" SAY_NOWAIT=1 \
+        "$repo_dir/bin/say" demo:0.1 '12345678' 2>&1)"; then
+        printf '입력 프롬프트 잔류를 감지하지 못했습니다 (%s)\n%s\n' "$prompt" "$warning" >&2
+        exit 1
+    fi
+    if [ "$warning" != "$residue_warning: 12345678..." ]; then
+        printf '입력 잔류 경고 불일치 (%s)\n%s\n' "$prompt" "$warning" >&2
         exit 1
     fi
     test ! -e "$test_dir/busy/_7__11"
@@ -215,10 +234,20 @@ done
 
 # 같은 내용의 연속 항목도 각각 3회까지만 시도하고 로그를 남긴 뒤 제거한다.
 ql 'permanent queued failure' 'permanent queued failure' > "$test_dir/queue/demo_0_1"
+retry_warning="$residue_warning: permanent queued failure..."
+dropped_warning="say: WARNING - 'demo:0.1' 전송 3회 실패, 큐 항목 제거: permanent queued failure"
+expected_warning="$(printf '%s\n' "$retry_warning" "$retry_warning" "$retry_warning" "$dropped_warning")"
 for expected_count in 3 6; do
-    FAKE_CAPTURE_SCREEN='› permanent queued failure' FAKE_TMUX_STATE='$7:%19' \
+    if ! warning="$(FAKE_CAPTURE_SCREEN='› permanent queued failure' FAKE_TMUX_STATE='$7:%19' \
         FAKE_PROJECT="$test_dir" FAKE_ROLE=architect \
-        timeout 15s "$repo_dir/bin/say" --drain-one demo:0.1
+        timeout 15s "$repo_dir/bin/say" --drain-one demo:0.1 2>&1)"; then
+        printf '큐 재시도 테스트 실행 실패\n%s\n' "$warning" >&2
+        exit 1
+    fi
+    if [ "$warning" != "$expected_warning" ]; then
+        printf '큐 재시도 또는 제거 경고 불일치\n%s\n' "$warning" >&2
+        exit 1
+    fi
     test "$(grep -c -- '-l -- permanent queued failure' "$test_dir/tmux.log")" -eq "$expected_count"
     test "$(grep -c 'permanent queued failure' "$test_dir/queue/dropped.log")" -eq "$((expected_count / 3))"
 done
@@ -349,7 +378,16 @@ rm -rf "$q" "$q.lock"
 
 # ⑤ 형식이 맞지 않는 줄은 보내지 않고 dropped.log에 남기며 큐에서 지운다.
 printf '%s\n' 'legacy line body' > "$q"
-FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' "$repo_dir/bin/say" --drain-one demo:0.1
+if ! warning="$(FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' \
+    "$repo_dir/bin/say" --drain-one demo:0.1 2>&1)"; then
+    printf '⑤ 잘못된 큐 줄 처리 실패\n%s\n' "$warning" >&2
+    exit 1
+fi
+warning_pattern="^say: WARNING - 'demo:0\\.1' 큐 항목 [0-9a-f]{16}의 대상\\( \\)이 바뀌어 보내지 않고 실패로 기록했습니다$"
+if [[ "$warning" == *$'\n'* ]] || ! grep -Eq "$warning_pattern" <<< "$warning"; then
+    printf '⑤ 잘못된 큐 줄 경고 불일치\n%s\n' "$warning" >&2
+    exit 1
+fi
 ! grep -q -- 'legacy line body' "$FAKE_TMUX_LOG" || { echo '⑤ 형식 불일치 줄이 전송됨'; exit 1; }
 grep -q 'malformed queue line message=legacy line body' "$SAY_QUEUE_DIR/dropped.log" || { echo '⑤ dropped.log 기록 없음'; exit 1; }
 test ! -s "$q"
