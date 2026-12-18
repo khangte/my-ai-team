@@ -192,6 +192,10 @@ grep -q -- '-e SAY_BUSY_DIR=/tmp/team-runtime/team-busy' "$test_dir/docker.log" 
 # 이름이 같은 다른 경로의 프로젝트는 서로 다른 컨테이너 이름을 받는다.
 # 이미지 안 setup-team.sh가 source하는 lib/setup-common.sh가 복사돼야 한다.
 grep -q '^COPY .* lib /opt/ai-setup/lib$' "$repo_dir/Dockerfile" || fail 'Dockerfile이 lib/를 복사하지 않음'
+# 서브에이전트 복사 블록이 읽는 정의가 이미지에 있어야 한다.
+for p in .claude/agents .codex/agents; do
+    grep -q "^COPY .* $p /opt/ai-setup/$p\$" "$repo_dir/Dockerfile" || fail "Dockerfile이 $p를 복사하지 않음"
+done
 mkdir -p "$test_dir/other/my proj.x"; : > "$test_dir/docker.log"
 PATH="$dstub:$PATH" "$repo_dir/install/docker.sh" "$test_dir/other/my proj.x" >/dev/null 2>&1 || fail 'docker.sh(두 번째)가 실패함'
 [ "$(grep -o -- '--name [^ ]*' "$test_dir/docker.log")" != '--name claude-env-my_proj.x-'"$(printf '%s' "$test_dir/my proj.x" | cksum | cut -d' ' -f1)" ] || fail '다른 경로가 같은 컨테이너 이름을 받음'
