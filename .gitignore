@@ -39,3 +39,9 @@ docs/superpowers/
 # Codex 로컬 설정
 .agents/
 !.codex/agents/
+
+# ai-setup 자체 개발 기록 (로컬 보관, 배포 제외)
+docs/architect-review/
+docs/archive/
+docs/plans/
+docs/*-proposal.md
