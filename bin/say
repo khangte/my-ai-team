@@ -324,11 +324,11 @@ record_failure() {
     local failure_id task=-
     failure_id="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
         "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2")" || return 0
-    # lead가 모르는 사이 인계가 사라지지 않도록 알린다. lead 자신에게 갈 메시지면 알릴 곳이 없다.
-    [ "$role" != lead ] || return 0
+    # team-lead가 모르는 사이 인계가 사라지지 않도록 알린다. team-lead 자신에게 갈 메시지면 알릴 곳이 없다.
+    [ "$role" != team-lead ] || return 0
     [[ "$msg" =~ Task:\ ([^\ .]+) ]] && task="${BASH_REMATCH[1]}"
     # TMUX_PANE을 지워 발신 파인 보고 마커를 남기지 않고, 재제출 ID(SAY_MESSAGE_ID)를 알림에 물려주지 않는다.
-    env -u TMUX_PANE -u SAY_MESSAGE_ID "$0" "${resolved_pane%%:*}:lead" \
+    env -u TMUX_PANE -u SAY_MESSAGE_ID "$0" "${resolved_pane%%:*}:team-lead" \
         "[say] Task: $task. Result: note. Delivery failed to $role. Failure: $failure_id. Check: team failures" \
         > /dev/null 2>&1 || true
 }

@@ -10,33 +10,33 @@
 # 원격 plugin list의 enabled 값은 이 역할별 설정을 반영하지 않는다.
 declare -A CODEX_PLUGIN_ROLES=(
     ["superpowers@openai-curated-remote"]=""
-    ["product-design@openai-curated-remote"]="uiux"
-    ["open-design@openai-curated-remote"]="uiux"
-    ["engineering-suite-ponytail@openai-curated-remote"]="architect backend frontend"
+    ["product-design@openai-curated-remote"]="uiux-designer"
+    ["open-design@openai-curated-remote"]="uiux-designer"
+    ["engineering-suite-ponytail@openai-curated-remote"]="architect backend-developer frontend-developer"
     ["caveman@openai-curated-remote"]="*"
 )
 
 # Playwright MCP를 켤 역할. 공식 카탈로그에 플러그인이 없어 역할별 config.toml에 MCP로 넣는다.
-CODEX_PLAYWRIGHT_ROLES="frontend uiux"
+CODEX_PLAYWRIGHT_ROLES="frontend-developer uiux-designer"
 
 # 역할 → superpowers 스킬. snapshot의 원본에서 필요한 것만 링크한다.
 declare -A CODEX_SUPERPOWERS_SKILL_SETS=(
-    [lead]="finishing-a-development-branch"
+    [team-lead]="finishing-a-development-branch"
     [architect]="writing-plans"
-    [uiux]=""
-    [frontend]="systematic-debugging receiving-code-review verification-before-completion"
-    [backend]="systematic-debugging receiving-code-review verification-before-completion"
-    [reviewer]=""
-    [writer]="receiving-code-review"
-    [verifier]=""
+    [uiux-designer]=""
+    [frontend-developer]="systematic-debugging receiving-code-review verification-before-completion"
+    [backend-developer]="systematic-debugging receiving-code-review verification-before-completion"
+    [code-reviewer]=""
+    [tech-writer]="receiving-code-review"
+    [doc-verifier]=""
 )
 
 # 역할 → gstack Codex 스킬. 설치본의 gstack- 접두어는 로더가 붙인다.
 declare -A CODEX_GSTACK_SKILL_SETS=(
-    [lead]="spec plan-eng-review"
+    [team-lead]="spec plan-eng-review"
     [architect]="diagram"
-    [uiux]="design-review design-html plan-design-review"
-    [frontend]="qa-only"
-    [backend]="health"
-    [reviewer]="review"
+    [uiux-designer]="design-review design-html plan-design-review"
+    [frontend-developer]="qa-only"
+    [backend-developer]="health"
+    [code-reviewer]="review"
 )
