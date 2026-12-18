@@ -968,31 +968,35 @@ mkdir -p "$TEAM_SKILLS_ROOT"
 reset_generated_team_files
 mkdir -p "$RUNTIME_DIR"
 
-# 서브에이전트 정의(.claude/agents)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
+# 서브에이전트 정의(.claude/agents/*.md, .codex/agents/*.toml)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
 # 역할 재기동은 전체 설정이 아니므로 복사하지 않는다.
-if [ -z "${RESTART_ROLE:-}" ] && [ -n "${USED_AGENTS[claude]:-}" ] && [ -d "$SCRIPT_DIR/.claude/agents" ] \
-    && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
-    mkdir -p "$PROJECT_DIR/.claude/agents"
+if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
     # 복사한 파일은 사용자 커밋에 섞이지 않도록 git 로컬 제외 목록에 올린다. 사용자 파일은 건드리지 않는다.
     git_exclude="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude 2>/dev/null || true)"
     [ -z "$git_exclude" ] || git_exclude="$(cd "$PROJECT_DIR" && realpath -m "$git_exclude")"
-    # 복사본의 "이름 sha256" 기록. 기록과 같은(복사한 그대로인) 파일만 새 버전으로 갱신한다.
-    agents_owned="$TEAM_SKILLS_ROOT/agents.owned" agents_owned_new=""
-    for f in "$SCRIPT_DIR/.claude/agents/"*.md; do
-        agent_file="$PROJECT_DIR/.claude/agents/${f##*/}"
-        if [ -e "$agent_file" ] || [ -L "$agent_file" ]; then
-            [ -f "$agent_file" ] && [ ! -L "$agent_file" ] || continue
-            cmp -s "$f" "$agent_file" ||
-                grep -qxF "${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
-        fi
-        cp "$f" "$agent_file"
-        agents_owned_new+="${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)"$'\n'
-        [ -z "$git_exclude" ] || {
-            mkdir -p "$(dirname "$git_exclude")"
-            grep -qxF "/.claude/agents/${f##*/}" "$git_exclude" 2>/dev/null || printf '/.claude/agents/%s\n' "${f##*/}" >> "$git_exclude"
-        }
+    for agent_kind in claude:md codex:toml; do
+        agent_provider="${agent_kind%%:*}" agent_ext="${agent_kind##*:}"
+        [ -n "${USED_AGENTS[$agent_provider]:-}" ] && [ -d "$SCRIPT_DIR/.$agent_provider/agents" ] || continue
+        mkdir -p "$PROJECT_DIR/.$agent_provider/agents"
+        # 복사본의 "이름 sha256" 기록. 기록과 같은(복사한 그대로인) 파일만 새 버전으로 갱신한다.
+        agents_owned="$TEAM_SKILLS_ROOT/agents-$agent_provider.owned" agents_owned_new=""
+        for f in "$SCRIPT_DIR/.$agent_provider/agents/"*."$agent_ext"; do
+            [ -f "$f" ] || continue
+            agent_file="$PROJECT_DIR/.$agent_provider/agents/${f##*/}"
+            if [ -e "$agent_file" ] || [ -L "$agent_file" ]; then
+                [ -f "$agent_file" ] && [ ! -L "$agent_file" ] || continue
+                cmp -s "$f" "$agent_file" ||
+                    grep -qxF "${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
+            fi
+            cp "$f" "$agent_file"
+            agents_owned_new+="${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)"$'\n'
+            [ -z "$git_exclude" ] || {
+                mkdir -p "$(dirname "$git_exclude")"
+                grep -qxF "/.$agent_provider/agents/${f##*/}" "$git_exclude" 2>/dev/null || printf '/.%s/agents/%s\n' "$agent_provider" "${f##*/}" >> "$git_exclude"
+            }
+        done
+        printf '%s' "$agents_owned_new" > "$agents_owned"
     done
-    printf '%s' "$agents_owned_new" > "$agents_owned"
 fi
 
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
@@ -1369,6 +1373,10 @@ for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     role="${MEMBER_NAMES[$role_index]}"
     role_skills_dir="$TEAM_SKILLS_ROOT/$role/.agents/skills"
     mkdir -p "$role_skills_dir"
+    # 프로젝트 .codex/agents의 서브에이전트를 역할 cwd에서도 찾도록 링크한다(Claude와 같은 방식).
+    if [ -d "$PROJECT_DIR/.codex/agents" ]; then
+        link_owned_skill "$(realpath "$PROJECT_DIR/.codex/agents")" "$TEAM_SKILLS_ROOT/$role/.codex/agents" "$TEAM_SKILLS_ROOT/$role" || true
+    fi
     granted=()
     for plugin_key in "${!CODEX_PLUGIN_ROLES[@]}"; do
         plugin="${plugin_key%@*}"

@@ -105,15 +105,17 @@ reviewer|gpt-6.1-sol|medium
 
 ### 서브에이전트
 
-파인으로 상주할 필요 없는 짧은 작업은 Claude Code 서브에이전트로 처리합니다. 정의는 `.claude/agents/`에 있고, 팀에 Claude 역할이 있으면 setup이 대상 프로젝트의 `.claude/agents/`로 복사합니다. 프로젝트에 같은 이름의 파일이 있으면 덮어쓰지 않습니다.
+파인으로 상주할 필요 없는 짧은 작업은 Claude Code 서브에이전트로 처리합니다. 정의는 `.claude/agents/`에 있고, 팀에 Claude 역할이 있으면 setup이 대상 프로젝트의 `.claude/agents/`로 복사합니다. 프로젝트에 같은 이름의 파일이 있으면 덮어쓰지 않습니다(`.codex/agents/`도 팀에 Codex 역할이 있으면 같은 방식으로 복사).
 
 | 에이전트 | 모델 | 역할 |
 | --- | --- | --- |
 | `researcher` | sonnet | 코드·git 이력·웹·공식 문서·논문을 읽기 전용으로 조사해 출처와 함께 보고 |
 | `test-runner` | haiku | 테스트·빌드·린트 실행 후 종료 코드와 실패 항목만 보고 |
-| `browser-checker` | sonnet | Playwright로 화면을 확인하고 스크린샷 경로와 문제만 보고 |
+| `test-writer` | haiku | 호출자가 정한 케이스 표와 기준 테스트로 반복 테스트를 채우고 실행 결과를 보고 |
+| `browser-checker` | sonnet | frontend의 화면 동작·접근성 검증과 스크린샷 수집 |
+| `visual-reviewer` | gpt-6.1-terra | (Codex) uiux가 호출. frontend 증거를 명세와 대조하고 빠진 항목만 브라우저에서 확인 |
 
-- 구현·조사 역할이 `Agent` 도구로 호출합니다. Codex 파인은 호출할 수 없어 `say lead`로 요청합니다.
+- `.claude/agents/`의 정의는 Claude 파인이 `Agent` 도구로, `.codex/agents/`의 정의(`*.toml`)는 Codex 파인이 서브에이전트 요청으로 호출합니다. 서로의 정의는 쓸 수 없어, 필요하면 `say lead`로 요청합니다.
 - 단순 코드 탐색은 `caveman:cavecrew-investigator`(lead·writer 한정)를 씁니다.
 
 ## 운영
@@ -176,7 +178,8 @@ ai-setup/
 ├── lib/                 # 설치·실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl·mac·docker)
 ├── team/                # 기본 팀 구성·역할 지침·스킬 배분표 (roles/: 역할 지침, common/: 대상 프로젝트 루트에 병합되는 파일)
-├── .claude/agents/      # 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
+├── .claude/agents/      # Claude 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
+├── .codex/agents/       # Codex 서브에이전트 정의 (visual-reviewer.toml)
 ├── CLAUDE.md·AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md를 가리키는 한 줄)
 ├── Dockerfile
 ├── tests/
