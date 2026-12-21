@@ -2,7 +2,7 @@
 # say <파인|역할> <메시지...> — 입력 제출을 검증하고 busy 파인에는 큐로 전달한다.
 set -e
 
-# 연관 배열·mapfile·${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
+# 연관 배열, mapfile, ${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "bash 4+ 필요 (현재 $BASH_VERSION). macOS는 install/mac.sh 안내대로 Homebrew bash로 실행하세요." >&2; exit 1; }
 
 drain_only=false
@@ -86,11 +86,9 @@ record_marker() {
     local sender sender_key
     sender="$(tmux display-message -p -t "$TMUX_PANE" '#{session_id}:#{pane_id}' 2>/dev/null || true)"
     [ -n "$sender" ] || return 0
-    # 인계 표를 받은 파인은 Task와 보고 종류(question·note 제외)가 있는 메시지만 보고로 센다.
-    if [ "$(tmux display-message -p -t "$TMUX_PANE" '#{@team_handoff}' 2>/dev/null || true)" = 1 ]; then
-        [[ "$msg" =~ Task:\ [^\ .]+ ]] && [[ "$msg" =~ Result:\ ([a-z-]+) ]] || return 0
-        case "${BASH_REMATCH[1]}" in question|note) return 0 ;; esac
-    fi
+    # Task와 보고 종류(question, note 제외)가 있는 메시지만 보고로 센다.
+    [[ "$msg" =~ Task:\ [^\ .]+ ]] && [[ "$msg" =~ Result:\ ([a-z-]+) ]] || return 0
+    case "${BASH_REMATCH[1]}" in question|note) return 0 ;; esac
     sender_key="${sender//[^0-9A-Za-z]/_}"
     mkdir -p -m 700 "$REPORT_DIR"
     : > "$REPORT_DIR/$sender_key"
@@ -146,7 +144,7 @@ is_busy() {
             unmarked_busy
             return
         fi
-        # 경과시간 스피너는 Claude·Codex 공통의 실제 작업 신호다.
+        # 경과시간 스피너는 Claude, Codex 공통의 실제 작업 신호다.
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15)"
         if printf '%s\n' "$screen" | grep -qE "$SPINNER_RE"; then
             busy_reason=spinner; return 0
@@ -162,7 +160,7 @@ is_busy() {
         if [ "$age" -lt "$STARTUP_GRACE" ]; then
             busy_reason="${state:-say}-grace"; return 0
         fi
-        # 역할 재기동 표시(start)는 기동이 끝난(ready) 파인에서만 유예로 풀린다. 기동 중·실패 파인의 셸에 입력되지 않게 한다.
+        # 역할 재기동 표시(start)는 기동이 끝난(ready) 파인에서만 유예로 풀린다. 기동 중, 실패 파인의 셸에 입력되지 않게 한다.
         if [ "$state" = start ] &&
             [ "$(tmux display-message -p -t "$pane" '#{@team_start_state}' 2>/dev/null)" != ready ]; then
             busy_reason=start-not-ready; return 0
@@ -202,7 +200,7 @@ server_gen="$(tmux display-message -p -t "$pane" '#{pid}:#{start_time}' 2>/dev/n
 pane_gen="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"
 [[ "$pane_gen" =~ ^[0-9]+$ ]] || pane_gen=""
 
-# 대상·발신 역할과 대상 프로젝트는 한 번만 읽는다. 큐 줄 대조·실패 기록·계측이 같은 값을 쓴다.
+# 대상, 발신 역할과 대상 프로젝트는 한 번만 읽는다. 큐 줄 대조, 실패 기록, 계측이 같은 값을 쓴다.
 to_role="$(tmux display-message -p -t "$pane" '#{@role}' 2>/dev/null || true)"
 to_project="$(tmux display-message -p -t "$pane" '#{@project}' 2>/dev/null || true)"
 from_role=""
@@ -230,7 +228,7 @@ log_event() {
     [[ "$msg" =~ Result:\ ([a-z-]+) ]] && retry+=("result=${BASH_REMATCH[1]}")
     findings="$(grep -oE '\bF[0-9]+\b' <<< "$msg" | sort -u | paste -sd, -)" || true
     [ -z "$findings" ] || retry+=("findings=$findings")
-    # 하이브리드는 작성자가 파인이 아니라 자식이다. Owner: <자식> 또는 Owner: F1=<자식>,F2=<자식>을 지적별 작성자로 남긴다.
+    # 0번 파인은 작성자가 파인이 아니라 자식이다. Owner: <자식> 또는 Owner: F1=<자식>,F2=<자식>을 지적별 작성자로 남긴다.
     # 값은 다음 문장(". ")까지다. 쉼표 뒤 공백은 지운다.
     # 필드 전체가 자식 이름 형식일 때만 남긴다. Owner: F3=src/a.py처럼 경로가 섞이면 앞부분만 잘라 남기지 않는다.
     if [[ "$msg" =~ Owner:\ ([A-Za-z0-9_=,\ -]+)(\.\ |\.$|$) ]]; then local owner="${BASH_REMATCH[1]// /}"; [ -z "$owner" ] || retry+=("owner=$owner"); fi
@@ -459,18 +457,18 @@ fi
 # watcher는 파인당 하나만 유지한다. --drain-one은 Stop 훅에서 한 건만 처리한다.
 record_failure() {
     # 사용법: record_failure <reason> <attempts>
-    # 역할·프로젝트는 큐 줄의 값(기존 형식 줄이면 파인의 현재 값)이다. team retry가 원래 역할의 현재 파인을 찾는다.
+    # 역할, 프로젝트는 큐 줄의 값(기존 형식 줄이면 파인의 현재 값)이다. team retry가 원래 역할의 현재 파인을 찾는다.
     local project="${line_project:-$to_project}" role="${line_role:-$to_role}"
     [ -n "$project" ] && [ -n "$role" ] && [ -n "$resolved_pane" ] || return 0
     local failure_id task=-
     failure_id="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
         "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2")" || return 0
     log_event failed "reason=$1" "failure=$failure_id"
-    # team-lead가 모르는 사이 인계가 사라지지 않도록 알린다. team-lead 자신에게 갈 메시지면 알릴 곳이 없다.
-    [ "$role" != team-lead ] || return 0
+    # claude가 모르는 사이 인계가 사라지지 않도록 알린다. claude 자신에게 갈 메시지면 알릴 곳이 없다.
+    [ "$role" != claude ] || return 0
     [[ "$msg" =~ Task:\ ([^\ .]+) ]] && task="${BASH_REMATCH[1]}"
     # TMUX_PANE을 지워 발신 파인 보고 마커를 남기지 않고, 재제출 ID(SAY_MESSAGE_ID)를 알림에 물려주지 않는다.
-    env -u TMUX_PANE -u SAY_MESSAGE_ID -u SAY_RETRY_OF "$0" "${resolved_pane%%:*}:team-lead" \
+    env -u TMUX_PANE -u SAY_MESSAGE_ID -u SAY_RETRY_OF "$0" "${resolved_pane%%:*}:claude" \
         "[say] Task: $task. Result: note. Delivery failed to $role. Failure: $failure_id. Check: team failures" \
         > /dev/null 2>&1 || true
 }
@@ -490,7 +488,7 @@ process_queue() {
         watcher_started="$(process_start_time "$watcher_pid")"
         printf '%s %s\n' "$watcher_pid" "$watcher_started" > "$lock_file/owner"
         trap release_watcher EXIT
-        # 빈 큐 확인·삭제도 같은 락에서 처리해 동시 append가 유실되지 않도록 한다.
+        # 빈 큐 확인, 삭제도 같은 락에서 처리해 동시 append가 유실되지 않도록 한다.
         while true; do
             # 큐가 비면 대상 턴 종료를 기다리지 않고 watcher를 정리한다.
             queue_lock

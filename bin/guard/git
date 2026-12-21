@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# 0번 파인(team-lead)이 아닌 팀 파인의 PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다.
+# 0번 파인(Claude)이 아닌 팀 파인의 PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다.
+# 1번 파인(Codex)은 TEAM_GIT_COMMIT=1이면 commit만 허용한다(merge, cherry-pick, revert, am, rebase, pull, commit-tree는 계속 막는다).
+# 자식 에이전트는 이 환경변수를 물려받으므로 막는 것은 bin/child-guard 훅(자식의 commit, push 거부)이다.
 # ai-setup-guard
 # shortcut: 절대 경로(/usr/bin/git) 호출과 `git -c alias.x=commit x` 같은 alias 우회는 막지 못한다. 우회가 문제되면 PreToolUse 훅을 더한다.
 self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -15,9 +17,10 @@ while [ "$i" -le "$#" ]; do
     esac
 done
 
+[ "$sub" = commit ] && [ "${TEAM_GIT_COMMIT:-}" = 1 ] && sub=""
 case "$sub" in
     commit|commit-tree|merge|cherry-pick|revert|am|rebase|pull)
-        echo "git $sub 차단: 커밋은 0번 파인(team-lead)만 한다. 변경은 워킹트리에 두고 보고한다." >&2
+        echo "git $sub 차단: 이 파인에서는 허용하지 않는다. 변경은 워킹트리에 두고 보고한다." >&2
         exit 1 ;;
 esac
 
@@ -26,8 +29,7 @@ esac
 IFS=: read -ra dirs <<< "$PATH"
 for d in "${dirs[@]}"; do
     [ "$(cd "$d" 2>/dev/null && pwd)" != "$self_dir" ] || continue
-    # 표식 도입 전에 배포된 구 guard도 첫 주석 줄로 알아본다.
-    ! grep -qE '^# ai-setup-guard$|PATH 앞에 놓여 커밋을 만드는 git 명령을 막는다' "$d/git" 2>/dev/null || continue
+    ! grep -qE '^# ai-setup-guard$' "$d/git" 2>/dev/null || continue
     [ -x "$d/git" ] && exec "$d/git" "$@"
 done
 echo "git을 찾을 수 없음" >&2

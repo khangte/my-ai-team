@@ -2,7 +2,7 @@
 
 사용법 (저장소 안 어느 디렉터리에서나 실행, 경로는 저장소 루트 기준):
   id      [--base REV] [PATH...]                       현재 워킹트리 변경본의 식별자를 출력한다
-  record  --task T --stage S --expect ID [--base REV] [--role R] [--status pass|fail]
+  record  --task T --stage S --expect ID [--base REV] [--status pass|fail]
           [--check "명령=종료코드"]... [--evidence 경로]... [PATH...]
                                                        판정을 기록하고 식별자를 출력한다
   verify  --task T --stage S... [--staged | --commit REV]
@@ -17,22 +17,22 @@
 PATH를 생략하면 기준 커밋 대비 변경 경로와 추적되지 않은 새 파일(.gitignore 제외)을 모두 쓴다.
 record는 검증을 시작할 때 id로 받은 식별자(--expect)가 지금 내용과 같아야 기록한다. 검증 중 바뀐 내용에 판정을 붙이지 않는다.
 pass 판정에 종료 코드가 0이 아닌 검사가 있으면 기록하지 않는다.
-같은 변경본의 tests 단계(team-lead가 구현 자식의 테스트 결과를 기록)를 record --reuse-checks로 판정에 붙이면 같은 명령을 다시
-돌리지 않는다. 붙인 검사는 reused로 표시한다. 하이브리드 review 통과는 직접 돌리거나 붙인 검사가 하나 이상 있어야 한다.
+같은 변경본의 tests 단계(0번 파인(Claude)이 구현 자식의 테스트 결과를 기록)를 record --reuse-checks로 판정에 붙이면 같은 명령을 다시
+돌리지 않는다. 붙인 검사는 reused로 표시한다. 팀 규칙의 review 통과는 직접 돌리거나 붙인 검사가 하나 이상 있어야 한다.
 판정 기록은 커밋되지 않도록 git 공용 디렉터리의 team-approvals/<task>.jsonl에 덧붙인다.
 verify --staged는 인덱스를 write-tree로 한 번에 고정해 대조하고, 대조 뒤 인덱스가 다시 바뀌었으면 실패한다.
 verify --commit REV는 커밋된 트리와 부모를 대조한다. 커밋 직후 다시 실행해 스테이징과 커밋 사이의 변경도 막는다.
 start로 고정한 필수 단계는 verify에서 호출자가 빼도 함께 대조하고, 빠진 지정 자체를 실패로 보고한다.
-판정자(actor)는 --role 문자열이 아니라 실행한 tmux 파인의 @role에서 읽는다. 하이브리드 작업(@team_mode=hybrid)은
-review, ui-review, doc-review를 code-reviewer 파인만, criteria를 team-lead 파인(설계 자식의 대조)만 기록할 수 있다.
+판정자(actor)는 실행한 tmux 파인의 @role에서 읽는다. 팀 파인(@role이 있는 파인)에서 하는 작업은
+review, ui-review, doc-review를 codex 파인만, criteria를 claude 파인(설계 자식의 대조)만 기록할 수 있다.
 판정자 파인은 TMUX_PANE의 pane_pid가 이 프로세스의 조상일 때만 인정한다. 다른 파인을 가장하거나, 재기동으로 세대가 바뀐 파인의
-이전 프로세스가 늦게 기록하면 판정자는 "-"이다. 하이브리드 방식은 파인이나 작업 기록 중 하나라도 hybrid면 적용하고 되돌리지 않는다.
-하이브리드 작업은 start가 있어야 기록하고 대조한다(hold만으로 만든 기록은 start가 아니다). start와 release는 team-lead 파인만 한다.
+이전 프로세스가 늦게 기록하면 판정자는 "-"이다. 팀 규칙은 팀 파인에서 실행했거나 작업 기록에 team 표시가 있으면 적용하고 되돌리지 않는다. 팀 파인 밖에서 처음 만든 작업은 규칙 없이 기록한다.
+팀 규칙은 start가 있어야 기록하고 대조한다(hold만으로 만든 기록은 start가 아니다). start와 release는 claude 파인만 한다.
 같은 변경본, 단계, 판정자, 상태의 재전송은 한 번만 반영한다. 검증 중 바뀐 변경본의 늦은 판정은 superseded로 남기고 대조에서 뺀다.
 같은 단계에서 반려된 변경본에 늦게 온 통과는 받지 않는다. 내용을 고친 새 변경본으로 다시 검증한다.
 필수 단계는 criteria, ui-review, review 순서로 통과해야 한다. 앞 단계가 같은 변경본으로 통과하기 전의 통과는 받지 않고 verify도 순서를 대조한다.
 작업 기록과 원장 갱신은 작업별 잠금(flock) 안에서 한다. 동시 start의 필수 단계 합집합과 동시 재전송의 중복 제거가 유실되지 않는다.
-하이브리드 작업은 수정 왕복(반려된 변경본) 두 번 뒤 세 번째 반려에서 보류하고, 보류 중에는 verify가 실패한다.
+팀 규칙은 수정 왕복(반려된 변경본) 두 번 뒤 세 번째 반려에서 보류하고, 보류 중에는 verify가 실패한다.
 종료 코드: 0 유효, 1 낡음, 불일치, 판정 없음, 보류, 2 사용법 오류.
 """
 
@@ -113,7 +113,7 @@ def revision(base, paths, tree=None):
 
 
 def to_root(paths):
-    """경로는 Changed files처럼 저장소 루트 기준이다. 역할 작업 디렉터리(.team/<역할>)에서 실행해도 같은 파일을 가리키도록 루트로 이동한다."""
+    """경로는 Changed files처럼 저장소 루트 기준이다. 하위 디렉터리에서 실행해도 같은 파일을 가리키도록 루트로 이동한다."""
     top = git("rev-parse", "--show-toplevel").strip()
     rel = []
     for p in paths:
@@ -142,18 +142,17 @@ def ledger(task):
     return os.path.join(common, "team-approvals", task + ".jsonl")
 
 
-# 작업 유형별 필수 단계. 하이브리드 기획서(docs/hybrid-orchestration.md)의 작업 유형 표와 같다.
+# 작업 유형별 필수 단계.
 KINDS = {
     "investigation": [], "small": ["review"], "planned": ["criteria", "review"],
     "ui": ["ui-review", "review"], "ui-planned": ["criteria", "ui-review", "review"], "doc": ["doc-review"],
 }
-# 하이브리드 작업에서 단계별로 기록할 수 있는 파인 역할.
-AUTHORITY = {"review": {"code-reviewer"}, "ui-review": {"code-reviewer"}, "doc-review": {"code-reviewer"},
-             "criteria": {"team-lead"}}
+# 팀 규칙에서 단계별로 기록할 수 있는 파인 역할.
+AUTHORITY = {"review": {"codex"}, "ui-review": {"codex"}, "doc-review": {"codex"},
+             "criteria": {"claude"}}
 REWORK_LIMIT = 2
 # 필수 단계의 통과 순서. 뒤 단계의 통과는 앞 단계가 같은 변경본으로 통과한 뒤에만 받는다.
 ORDER = ["criteria", "ui-review", "review"]
-MODES = ("", "six", "hybrid")
 
 
 def parent_pid(pid):
@@ -189,30 +188,27 @@ def descends_from(ancestor):
 
 
 def pane_context():
-    """(파인 @role, 세션 @team_mode, 파인 세대 pane_pid). tmux 밖이거나 조회에 실패하면 ("-", "", None).
+    """(판정자 @role, 팀 파인 여부, 파인 세대 pane_pid). tmux 밖이거나 조회에 실패하면 ("-", False, None).
     pane_pid가 이 프로세스의 조상이 아니면(다른 파인 가장, 재기동 전 세대의 늦은 프로세스) 판정자를 "-"로 본다."""
     pane = os.environ.get("TMUX_PANE")
     if not pane:
-        return "-", "", None
+        return "-", False, None
     try:
-        out = subprocess.run(["tmux", "display-message", "-p", "-t", pane, "#{@role}|#{@team_mode}|#{pane_pid}"],
+        out = subprocess.run(["tmux", "display-message", "-p", "-t", pane, "#{@role}|#{pane_pid}"],
                              capture_output=True, text=True, timeout=10).stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
-        return "-", "", None
-    role, _, rest = out.partition("|")
-    mode, _, pid = rest.partition("|")
-    if mode not in MODES:
-        sys.exit(f"알 수 없는 @team_mode: {mode}")
+        return "-", False, None
+    role, _, pid = out.partition("|")
     if not pid.isdigit() or not descends_from(int(pid)):
         if pid.isdigit() and pid_namespace_hidden(int(pid)):
             print("참고: 별도 PID 네임스페이스(샌드박스)에서 실행해 파인을 확인할 수 없다. 판정자는 -다. 샌드박스 밖(파인 셸)에서 기록한다",
                   file=sys.stderr)
-        return "-", mode, None
-    return role or "-", mode, int(pid)
+        return "-", bool(role), None
+    return role or "-", bool(role), int(pid)
 
 
-def is_hybrid(meta, pane_mode):
-    return pane_mode == "hybrid" or (meta or {}).get("mode") == "hybrid"
+def is_team(meta, team):
+    return team or bool((meta or {}).get("team"))
 
 
 @contextlib.contextmanager
@@ -318,7 +314,6 @@ def main(argv):
     p_rec.add_argument("--stage", required=True)
     p_rec.add_argument("--base", default="HEAD")
     p_rec.add_argument("--expect", required=True)
-    p_rec.add_argument("--role", default=os.environ.get("TEAM_ROLE", "-"))
     p_rec.add_argument("--status", choices=["pass", "fail"], default="pass")
     p_rec.add_argument("--check", action="append", default=[])
     p_rec.add_argument("--evidence", action="append", default=[])
@@ -350,8 +345,6 @@ def main(argv):
     p_rel.add_argument("--task", required=True)
     p_rel.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
-    if os.environ.get("TEAM_WORKER") and args.action in ("start", "record", "hold", "release"):
-        sys.exit(f"Codex 워커({os.environ['TEAM_WORKER']})는 판정을 기록하지 않는다. 결과는 team-lead에게 돌려준다")
     paths = to_root(getattr(args, "paths", []))
 
     if args.action == "id":
@@ -373,34 +366,30 @@ def main(argv):
 
     if args.action == "start" and args.budget is not None and args.budget <= 0:
         sys.exit("--budget은 1 이상의 토큰 수다")
-    actor, pane_mode, generation = pane_context()
+    actor, team, generation = pane_context()
     if args.action in ("start", "hold", "release"):
         for stage in args.stage if args.action == "start" else []:
             check_name(stage, "단계")
         with task_lock(args.task):
-            return manage(args, actor, pane_mode)
+            return manage(args, actor, team)
 
     if args.action == "record":
         with task_lock(args.task):
-            return record(args, paths, actor, pane_mode, generation)
+            return record(args, paths, actor, team, generation)
     with task_lock(args.task, shared=True):
-        return check(args, pane_mode)
+        return check(args, team)
 
 
-def manage(args, actor, pane_mode):
+def manage(args, actor, team):
     """start, hold, release. 잠금 안에서 호출한다."""
-    meta = read_meta(args.task) or {"task": args.task, "kinds": [], "required": [], "mode": pane_mode or "six",
-                                     "held": None, "log": []}
-    if is_hybrid(meta, pane_mode):
-        allowed = {"start": {"team-lead"}, "release": {"team-lead"}, "hold": {"team-lead", "code-reviewer"}}[args.action]
+    meta = read_meta(args.task) or {"task": args.task, "kinds": [], "required": [], "held": None, "log": []}
+    if is_team(meta, team):
+        allowed = {"start": {"claude"}, "release": {"claude"}, "hold": {"claude", "codex"}}[args.action]
         if actor not in allowed:
-            print(f"하이브리드 작업의 {args.action}은 {', '.join(sorted(allowed))} 파인만 한다 (실행 파인: {actor})",
+            print(f"팀 규칙의 {args.action}은 {', '.join(sorted(allowed))} 파인만 한다 (실행 파인: {actor})",
                   file=sys.stderr)
             return 1
-        if meta["mode"] != "hybrid":
-            # 일반 팀에서 시작한 작업을 하이브리드 파인이 이어받으면 하이브리드 규칙으로 올린다. 내리지는 않는다.
-            meta["log"].append({"action": "mode", "by": actor, "time": now(), "detail": f"{meta['mode']} -> hybrid"})
-            meta["mode"] = "hybrid"
+        meta["team"] = True  # 팀 파인이 건드린 작업은 팀 규칙을 되돌리지 않는다.
     if args.action == "start":
         # 필수 단계는 늘리기만 한다. 나중의 start로 계획 작업을 작은 작업으로 낮출 수 없다.
         for stage in KINDS[args.kind] + args.stage:
@@ -450,14 +439,14 @@ def started(meta):
     return bool(meta and meta.get("kinds"))
 
 
-def record(args, paths, actor, pane_mode, generation):
+def record(args, paths, actor, team, generation):
     """판정 기록. 잠금 안에서 호출한다."""
     meta = read_meta(args.task)
-    hybrid = is_hybrid(meta, pane_mode)
-    if hybrid and not started(meta):
-        print("하이브리드 작업은 team-lead가 snapshot start로 작업 유형을 먼저 고정한다", file=sys.stderr)
+    rules = is_team(meta, team)
+    if rules and not started(meta):
+        print("팀 규칙은 0번 파인(Claude)이 snapshot start로 작업 유형을 먼저 고정한다", file=sys.stderr)
         return 1
-    if hybrid and args.stage in AUTHORITY and actor not in AUTHORITY[args.stage]:
+    if rules and args.stage in AUTHORITY and actor not in AUTHORITY[args.stage]:
         print(f"{args.stage} 판정은 {', '.join(sorted(AUTHORITY[args.stage]))} 파인만 기록한다 (실행 파인: {actor})",
               file=sys.stderr)
         return 1
@@ -470,7 +459,7 @@ def record(args, paths, actor, pane_mode, generation):
     # 검증을 시작할 때 받은 식별자와 다르면 검증 중에 내용이 바뀐 것이다. 낡은 판정을 남기지 않는다.
     if args.expect != rev:
         # 늦게 도착한 이전 변경본의 판정은 기록만 남기고 대조에서 뺀다. 같은 늦은 판정의 재전송은 한 번만 남긴다.
-        late = {"task": args.task, "stage": args.stage, "role": args.role, "actor": actor, "status": args.status,
+        late = {"task": args.task, "stage": args.stage, "actor": actor, "status": args.status,
                 "revision": args.expect, "superseded": True, "current": rev}
         if not any(r.get("superseded") and all(r.get(k) == v for k, v in late.items()) for r in all_records):
             append_record(args.task, dict(late, generation=generation, time=now()))
@@ -489,11 +478,11 @@ def record(args, paths, actor, pane_mode, generation):
                     known.add(c["command"])
                     checks.append(dict(c, reused=r.get("actor", "-")))
     failed = [c["command"] for c in checks if c["exit"] != 0]
-    # 하이브리드 코드 승인은 실제로 돌린 검사 결과가 있어야 한다. 화면 검수는 증거 경로가 있어야 한다.
-    if hybrid and args.status == "pass" and args.stage in ("review", "doc-review") and not checks:
+    # 팀 코드 승인은 실제로 돌린 검사 결과가 있어야 한다. 화면 검수는 증거 경로가 있어야 한다.
+    if rules and args.status == "pass" and args.stage in ("review", "doc-review") and not checks:
         print(f"{args.stage} 통과에는 실행한 검사 결과(--check \"명령=종료코드\")가 하나 이상 필요하다", file=sys.stderr)
         return 1
-    if hybrid and args.status == "pass" and args.stage == "ui-review":
+    if rules and args.status == "pass" and args.stage == "ui-review":
         if not args.evidence:
             print("ui-review 통과에는 화면 증거 경로(--evidence)가 필요하다", file=sys.stderr)
             return 1
@@ -540,19 +529,19 @@ def record(args, paths, actor, pane_mode, generation):
         # 같은 변경본에서 같은 명령을 다시 돌렸는지 남겨 증거 재수집을 계측한다.
         for old in records:
             if old["revision"] == rev and any(c["command"] == item["command"] for c in old.get("checks", [])):
-                print(f"참고: 같은 변경본의 같은 명령 결과가 이미 있다 ({old['stage']}, {old['role']}): {item['command']}",
+                print(f"참고: 같은 변경본의 같은 명령 결과가 이미 있다 ({old['stage']}, {old.get('actor', '-')}): {item['command']}",
                       file=sys.stderr)
                 break
     rejected = {r["revision"] for r in records if r["status"] == "fail" and r["revision"] != rev}
     entry = {
-        "task": args.task, "stage": args.stage, "role": args.role, "actor": actor, "generation": generation,
+        "task": args.task, "stage": args.stage, "actor": actor, "generation": generation,
         "status": args.status,
         "round": 1 + len({r["revision"] for r in records if r["stage"] == args.stage and r["status"] == "fail"
                           and r["revision"] != rev}),
         "revision": rev, "base": base, "files": files, "checks": checks, "evidence": args.evidence, "time": now(),
     }
     append_record(args.task, entry)
-    if hybrid and args.status == "fail" and len(rejected | {rev}) > REWORK_LIMIT:
+    if rules and args.status == "fail" and len(rejected | {rev}) > REWORK_LIMIT:
         # 수정 왕복 한도를 넘으면 미해결 근거를 남기고 보류한다. 통과나 예산 소진으로 승인하지 않는다.
         meta["held"] = {"reason": f"수정 왕복 {REWORK_LIMIT}회 뒤 다시 반려", "stage": args.stage,
                         "resume": f"사용자 결정 뒤 snapshot release, 미해결 근거 {', '.join(args.evidence) or '-'}",
@@ -564,7 +553,7 @@ def record(args, paths, actor, pane_mode, generation):
     return 0
 
 
-def check(args, pane_mode):
+def check(args, team):
     """status와 verify. 읽기만 한다."""
     records = read_records(args.task)
     latest = latest_by_stage(records)
@@ -572,7 +561,7 @@ def check(args, pane_mode):
     if args.action == "status":
         if meta:
             print(f"{args.task}: 작업 유형 {', '.join(meta['kinds']) or '-'}, 필수 단계 {', '.join(meta['required']) or '없음'}, "
-                  f"방식 {'hybrid' if is_hybrid(meta, pane_mode) else meta['mode']}")
+                  f"팀 규칙 {'적용' if is_team(meta, team) else '없음'}")
             if meta["held"]:
                 held = meta["held"]
                 print(f"보류: {held['reason']}, 단계 {held['stage']}, 재개 {held['resume']}, {held['by']}, {held['time']}")
@@ -584,7 +573,7 @@ def check(args, pane_mode):
         for stage, rec in latest.items():
             reasons = staleness(rec)
             state = "보류(재검증 필요: " + "; ".join(reasons) + ")" if reasons else "유효"
-            print(f"{stage}, {rec['role']}, {rec.get('actor', '-')}, {rec['status']}, "
+            print(f"{stage}, {rec.get('actor', '-')}, {rec['status']}, "
                   f"{rec['revision'][:19]}, {rec['time']}, {state}")
         return 0
 
@@ -600,9 +589,9 @@ def check(args, pane_mode):
         parent = (git("rev-parse", "--verify", "-q", commit + "^", check=False) or "").strip() or None
     ok = True
     stages = list(args.stage)
-    hybrid = is_hybrid(meta, pane_mode)
-    if hybrid and not started(meta):
-        print("실패: 작업 유형 기록 없음. team-lead가 snapshot start --task ... --kind ...로 먼저 고정한다")
+    rules = is_team(meta, team)
+    if rules and not started(meta):
+        print("실패: 작업 유형 기록 없음. 0번 파인(Claude)이 snapshot start --task ... --kind ...로 먼저 고정한다")
         ok = False
     if meta:
         if meta["held"]:
@@ -625,7 +614,7 @@ def check(args, pane_mode):
         reasons = staleness(rec, tree, parent)
         if rec["status"] != "pass":
             reasons.insert(0, "판정이 pass가 아님")
-        if hybrid and stage in AUTHORITY and rec.get("actor", "-") not in AUTHORITY[stage]:
+        if rules and stage in AUTHORITY and rec.get("actor", "-") not in AUTHORITY[stage]:
             reasons.insert(0, f"판정자 {rec.get('actor', '-')}에게 권한 없음")
         early = [s for s in predecessors(stage, meta["required"] if started(meta) else [])
                  if s in latest and latest[s]["_at"] > rec["_at"]]

@@ -18,7 +18,7 @@ SESSION=demo BIN_DIR="$repo_dir/bin" BUSY_STATE_DIR="$t/busy" REPORT_STATE_DIR="
 m="$t/busy/K"
 
 echo 100 > "$FAKE_PID_FILE"
-stop_hook_cmd_for_role backend-developer 0.1 K
+stop_hook_cmd_for_role worker-a 0.1 K
 old_clear="$BUSY_CLEAR_CMD"
 bash -c "$BUSY_START_CMD"
 [ "$(cat "$m")" = 'hook 900:1700000000 100' ] || fail "시작 마커 세대: $(cat "$m")"
@@ -26,7 +26,7 @@ bash -c "$old_clear"; test ! -e "$m" || fail '같은 세대 해제가 마커를 
 
 # 파인 교체: 새 훅이 새 세대로 busy를 쓴 뒤 이전 파인의 해제가 늦게 돈다.
 echo 200 > "$FAKE_PID_FILE"
-stop_hook_cmd_for_role backend-developer 0.1 K
+stop_hook_cmd_for_role worker-a 0.1 K
 bash -c "$BUSY_START_CMD"
 bash -c "$old_clear"
 [ "$(cat "$m")" = 'hook 900:1700000000 200' ] || fail '이전 파인의 늦은 해제가 새 busy를 지움'
@@ -40,7 +40,7 @@ printf '#!/bin/bash\necho "$*" >> %q\n' "$t/said" > "$t/fake/bin/say"
 printf '#!/bin/bash\nexit 1\n' > "$t/fake/bin/stop-children"
 printf '#!/bin/bash\n[ "$1" = display-message ] && printf "900:1700000000 %%s\\n" "$(cat "$FAKE_PID_FILE")"; exit 0\n' > "$t/bin/tmux"
 chmod +x "$t/fake/bin/"*
-BIN_DIR="$t/fake/bin" stop_hook_cmd_for_role backend-developer 0.1 K
+BIN_DIR="$t/fake/bin" stop_hook_cmd_for_role worker-a 0.1 K
 printf '7777777777777777 note\n' > "$t/busy/K.turn"
 bash -c "$STOP_HOOK_CMD"
 [ ! -s "$t/said" ] || fail "note 턴에 미보고 신호를 보냄: $(cat "$t/said")"

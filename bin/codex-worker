@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# codex-worker <워커> --task <id> [--brief <파일>|-] — 하이브리드 team-lead가 Codex 워커를 codex exec로 실행한다. 설명은 lib/team-codex-worker.py.
-exec python3 -I "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/team-codex-worker.py" "$@"

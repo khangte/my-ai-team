@@ -1,7 +1,7 @@
 #!/bin/bash
 # WSL에 팀 의존성을 사용자 기본 경로로 설치한다.
 # 사용: ./install/wsl.sh [프로젝트_경로]
-# 저장소·프로젝트의 team/members.conf를 읽고 실제 배정된 공급자를 설치한다.
+# 저장소, 프로젝트의 team/members.conf를 읽고 실제 배정된 공급자를 설치한다.
 
 set -e
 
@@ -24,7 +24,7 @@ MISSING_APT=()
 command -v tmux &>/dev/null || MISSING_APT+=(tmux)
 command -v git  &>/dev/null || MISSING_APT+=(git)
 command -v curl &>/dev/null || MISSING_APT+=(curl)
-# python3는 bin/log-hook(프롬프트·툴 로깅)이 쓴다.
+# python3는 bin/log-hook(프롬프트, 툴 로깅)이 쓴다.
 command -v python3 &>/dev/null || MISSING_APT+=(python3)
 # 파일 검색 지침과 rtk rg가 실제 rg 실행 파일을 쓴다.
 command -v rg &>/dev/null || MISSING_APT+=(ripgrep)

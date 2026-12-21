@@ -34,13 +34,13 @@ expect_fail snap record --task T-1 --stage criteria a.txt c.txt
 printf 'a2\n' > a.txt
 
 # ② 같은 변경본에 리뷰, 완료조건, UI 판정을 기록하면 verify가 통과한다. 검사 명령과 결과를 함께 남긴다.
-[ "$(snap record --task T-1 --stage review --role code-reviewer --expect "$rev" --check 'bash t.sh=0' a.txt c.txt)" = "$rev" ] || fail '② 기록 식별자 불일치'
-rec T-1 criteria --role architect -- a.txt c.txt > /dev/null
-dup="$(rec T-1 ui-review --role uiux-designer --evidence qa.md --check 'bash t.sh=0' -- a.txt c.txt 2>&1 >/dev/null)"
+[ "$(snap record --task T-1 --stage review --expect "$rev" --check 'bash t.sh=0' a.txt c.txt)" = "$rev" ] || fail '② 기록 식별자 불일치'
+rec T-1 criteria -- a.txt c.txt > /dev/null
+dup="$(rec T-1 ui-review --evidence qa.md --check 'bash t.sh=0' -- a.txt c.txt 2>&1 >/dev/null)"
 [[ "$dup" == *'같은 명령 결과가 이미 있다'* ]] || fail "② 같은 변경본의 같은 명령 재실행을 표시하지 않음: $dup"
 snap verify --task T-1 --stage review --stage criteria --stage ui-review > /dev/null || fail '② 유효한 판정이 실패함'
 ledger="$(git rev-parse --git-common-dir)/team-approvals/T-1.jsonl"
-python3 -I -c 'import json,sys; r=[x for x in map(json.loads, open(sys.argv[1])) if not x.get("superseded")][0]; assert r["checks"]==[{"command":"bash t.sh","exit":0}] and r["role"]=="code-reviewer", r' "$ledger" \
+python3 -I -c 'import json,sys; r=[x for x in map(json.loads, open(sys.argv[1])) if not x.get("superseded")][0]; assert r["checks"]==[{"command":"bash t.sh","exit":0}], r' "$ledger" \
     || fail '② 검사 명령과 결과가 기록되지 않음'
 [ -z "$(git status --porcelain --ignored | grep team-approvals || true)" ] || fail '② 판정 기록이 워킹트리에 남음'
 # 요구 단계는 명시해야 하고, 기록 없는 단계는 실패한다.
@@ -89,13 +89,13 @@ grep -q '기준 커밋에서 움직임' "$t/out" || fail "⑥ 기준 이동 미�
 
 # ⑦ 역할 작업 디렉터리에서 받은 식별자와 기록은 루트와 같고, 이후 인덱스 변경을 놓치지 않는다.
 new_repo
-mkdir -p .team/code-reviewer .team/team-lead
+mkdir -p .team/codex .team/claude
 root_id="$(snap id a.txt)"
-( cd .team/code-reviewer && [ "$(snap id a.txt)" = "$root_id" ] && [ "$(snap id "$PWD/../../a.txt")" = "$root_id" ] && rec T review -- a.txt > /dev/null ) || fail '⑦ 역할 디렉터리 식별자가 루트와 다름'
+( cd .team/codex && [ "$(snap id a.txt)" = "$root_id" ] && [ "$(snap id "$PWD/../../a.txt")" = "$root_id" ] && rec T review -- a.txt > /dev/null ) || fail '⑦ 역할 디렉터리 식별자가 루트와 다름'
 python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); assert r["files"]["a.txt"] and r["files"]["a.txt"].startswith("100644 "), r' \
     "$(git rev-parse --git-common-dir)/team-approvals/T.jsonl" || fail '⑦ 루트 기준 경로로 기록되지 않음'
 printf 'unapproved\n' > a.txt; git add a.txt
-( cd .team/team-lead && expect_fail snap verify --task T --staged --stage review )
+( cd .team/claude && expect_fail snap verify --task T --staged --stage review )
 
 # ⑧ 심볼릭 링크 대상과 한글 경로를 내용으로 대조한다.
 new_repo

@@ -5,7 +5,7 @@
   task    <프로젝트> <Task ID> [--claude-root 디렉터리]                   Task 구간의 사용량과 예산 경고
 
 구간은 기록 안의 이벤트 시각으로 정한다(파일 수정 시각이 아님). 구간 밖 이벤트는 세지 않는다.
-Claude: ~/.claude/projects/<인코딩한 경로>(프로젝트와 .team/<역할>) 아래 jsonl. 자식은 subagents/ 아래다.
+Claude: ~/.claude/projects/<인코딩한 경로> 아래에서 .team/_runtime/claude-sessions에 기록된 세션 ID의 jsonl만 센다. 자식은 <ID>/subagents/ 아래다.
   스트리밍 기록은 같은 메시지 ID의 사용량을 여러 줄에 남기고 마지막 줄이 최종값이다. 메시지 ID마다 마지막 값만 센다.
   cwd가 있으면 프로젝트 안이어야 한다.
 Codex: <프로젝트>/.team/*/.codex-home/sessions 아래 rollout의 누적 token_count. 구간 끝의 누적값에서 구간 시작 전 누적값을 뺀다.
@@ -43,35 +43,44 @@ def inside(path, root):
 def claude_usage(project, since, until, root):
     key = re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(project))
     total = {"parent": dict.fromkeys(CLAUDE_KEYS, 0), "children": dict.fromkeys(CLAUDE_KEYS, 0), "files": 0, "child_files": 0}
-    # 프로젝트 자체와 역할 작업 디렉터리(<프로젝트>/.team/<역할>, 인코딩하면 "--team-")만 본다. 이름이 겹치는 형제 경로는 뺀다.
-    folders = [f for f in glob.glob(os.path.join(glob.escape(root), glob.escape(key) + "*"))
-               if os.path.basename(f) == key or os.path.basename(f).startswith(key + "--team-")]
+    # 팀이 기동하며 기록한 세션 ID(.team/_runtime/claude-sessions)의 기록과 그 자식만 센다. 같은 폴더의 다른 세션은 뺀다.
+    try:
+        with open(os.path.join(project, ".team", "_runtime", "claude-sessions"), encoding="utf-8") as handle:
+            ids = {line.strip() for line in handle if line.strip()}
+    except OSError:
+        ids = set()
+    folder = os.path.join(root, key)
+    paths = []
+    for sid in sorted(ids):
+        paths.append(os.path.join(folder, sid + ".jsonl"))
+        paths += glob.glob(os.path.join(glob.escape(folder), glob.escape(sid), "subagents", "**", "*.jsonl"), recursive=True)
     last = {}
-    for folder in folders:
-        for path in glob.glob(os.path.join(glob.escape(folder), "**", "*.jsonl"), recursive=True):
-            child = "subagents" in os.path.relpath(path, folder).split(os.sep)
-            used = False
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                for number, line in enumerate(handle):
-                    try:
-                        entry = json.loads(line)
-                    except ValueError:
-                        continue
-                    message = entry.get("message") if isinstance(entry, dict) else None
-                    usage = (message or {}).get("usage") if isinstance(message, dict) else None
-                    if not usage:
-                        continue
-                    when = epoch(entry.get("timestamp"))
-                    if when is None or when < since or (until is not None and when > until):
-                        continue
-                    if entry.get("cwd") and not inside(entry["cwd"], project):
-                        continue
-                    used = True
-                    # 같은 메시지 ID는 마지막 기록(최종 사용량)으로 덮는다.
-                    last[message.get("id") or (path, number)] = (usage, child)
-            if used:
-                total["files"] += 1
-                total["child_files"] += child
+    for path in paths:
+        if not os.path.isfile(path):
+            continue
+        child = "subagents" in os.path.relpath(path, folder).split(os.sep)
+        used = False
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for number, line in enumerate(handle):
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                message = entry.get("message") if isinstance(entry, dict) else None
+                usage = (message or {}).get("usage") if isinstance(message, dict) else None
+                if not usage:
+                    continue
+                when = epoch(entry.get("timestamp"))
+                if when is None or when < since or (until is not None and when > until):
+                    continue
+                if entry.get("cwd") and not inside(entry["cwd"], project):
+                    continue
+                used = True
+                # 같은 메시지 ID는 마지막 기록(최종 사용량)으로 덮는다.
+                last[message.get("id") or (path, number)] = (usage, child)
+        if used:
+            total["files"] += 1
+            total["child_files"] += child
     for usage, child in last.values():
         bucket = total["children" if child else "parent"]
         bucket["fresh_input"] += usage.get("input_tokens", 0) or 0

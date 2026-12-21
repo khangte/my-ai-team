@@ -1,7 +1,7 @@
-"""하이브리드 구성의 자식 에이전트가 부모를 건너뛰는 명령을 쓰지 못하게 막는 PreToolUse 훅.
+"""팀의 자식 에이전트가 부모를 건너뛰는 명령을 쓰지 못하게 막는 PreToolUse 훅.
 
 Claude Code와 Codex는 자식의 도구 호출에만 agent_id를 붙인다(부모 호출에는 없다). 자식이면
-파인 간 전송(say, tmux), Codex 워커 실행(codex-worker), 판정 기록(snapshot start/record/hold/release), 커밋과 push를 거부한다.
+파인 간 전송(say, tmux), 판정 기록(snapshot start/record/hold/release), 커밋과 push를 거부한다.
 결과는 부모에게 돌려주고, 전송과 판정은 부모가 한다. 거부는 종료 코드 2와 stderr 사유로 알린다(두 CLI 공통).
 """
 
@@ -48,8 +48,6 @@ def blocked(words):
     name = os.path.basename(words[0])
     if name in ("say", "tmux"):
         return f"파인 간 전송과 tmux 조작({name})은 부모만 한다"
-    if name == "codex-worker":
-        return "Codex 워커 실행은 부모(team-lead)만 한다"
     if name == "snapshot" and len(words) > 1 and words[1] in ("start", "record", "hold", "release"):
         return "판정 기록은 부모만 한다"
     if name == "git":
@@ -58,12 +56,12 @@ def blocked(words):
             # -C 경로, -c 키=값처럼 값을 받는 전역 옵션은 값까지 건너뛴다.
             rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else rest[1:]
         if rest and rest[0] in ("commit", "push"):
-            return "커밋과 push는 부모(team-lead)만 한다"
+            return "커밋과 push는 부모(파인)만 한다"
     return None
 
 
 # 모델을 고정한 Claude 자식. 사용자가 정한 모델이라 Agent 호출의 model 인자나 CLAUDE_CODE_SUBAGENT_MODEL로 바꾸지 못한다.
-PINNED = {"hybrid-frontend": "claude-sonnet-5-5"}
+PINNED = {"frontend": "claude-sonnet-5-5"}
 
 
 def pinned_model_violation(event):

@@ -1,7 +1,7 @@
 #!/bin/bash
-# install/wsl.sh·install/mac.sh·install/docker.sh가 공유하는 인자 파싱과 팀 구성 판독.
+# install/wsl.sh, install/mac.sh, install/docker.sh가 공유하는 인자 파싱과 팀 구성 판독.
 # setup-team.sh도 team/members.conf 파서(load_team_members) 때문에 이 파일을 source한다.
-# bash 3.2(macOS 기본)에서도 동작해야 하므로 연관 배열·mapfile을 쓰지 않는다.
+# bash 3.2(macOS 기본)에서도 동작해야 하므로 연관 배열, mapfile을 쓰지 않는다.
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -34,7 +34,7 @@ setup_parse_args() {
     done
 }
 
-# team/members.conf 파서. setup-team.sh·테스트도 이 파일을 source해 쓴다.
+# team/members.conf 파서. setup-team.sh, 테스트도 이 파일을 source해 쓴다.
 team_members_file() {
     # 프로젝트 members.conf가 있으면 그것을, 없으면 저장소 기본값 경로를 출력한다.
     local repo_dir="$1" project_dir="$2"
@@ -47,10 +47,9 @@ team_members_file() {
 
 load_team_members() {
     # members.conf를 읽어 SESSION과 멤버 배열을 채운다. 형식 오류면 경고 후 2를 반환한다.
-    local file="$1" line role model effort agent n=0
+    local file="$1" line model effort agent n=0 extra
     [ -f "$file" ] || { echo "❌ 팀 구성 파일이 없습니다: $file" >&2; return 2; }
     SESSION=""
-    TEAM_MODE=six
     MEMBER_NAMES=()
     MEMBER_AGENTS=()
     SPEC_MEMBER_MODELS=()
@@ -64,14 +63,10 @@ load_team_members() {
         case "$line" in
             ''|'#'*) continue ;;
             SESSION=*) SESSION="${line#SESSION=}"; continue ;;
-            MODE=*)
-                TEAM_MODE="${line#MODE=}"
-                case "$TEAM_MODE" in six|hybrid) ;; *) echo "❌ MODE 오류: '$TEAM_MODE' (six 또는 hybrid: $file:$n)" >&2; return 2 ;; esac
-                continue ;;
         esac
-        IFS='|' read -r role model effort <<< "$line"
-        if [ "${line//[^|]/}" != "||" ] || [ -z "$role" ]; then
-            echo "❌ MEMBERS 형식 오류: '$line' (필수 형식 role|model|effort, $file:$n 확인)" >&2
+        IFS='|' read -r model effort extra <<< "$line"
+        if [ "${line//[^|]/}" != "|" ] || [ -z "$model" ]; then
+            echo "❌ MEMBERS 형식 오류: '$line' (필수 형식 model|effort. 옛 role|model|effort 형식은 역할 칸을 지운다, $file:$n 확인)" >&2
             return 2
         fi
         # shortcut: 접두사 두 개만 인식, 새 모델 계열이 나오면 여기에 추가한다.
@@ -84,20 +79,20 @@ load_team_members() {
             ""|low|medium|high|xhigh|max) ;;   # 빈 값은 CLI 기본 effort
             *) echo "❌ MEMBERS effort 오류: '$effort' (low/medium/high/xhigh/max 중 하나 또는 빈 값: $file:$n)" >&2; return 2 ;;
         esac
-        MEMBER_NAMES+=("$role")
+        MEMBER_NAMES+=("$([ "${#MEMBER_NAMES[@]}" -eq 0 ] && echo claude || echo codex)")
         MEMBER_AGENTS+=("$agent")
         SPEC_MEMBER_MODELS+=("$model")
         SPEC_MEMBER_REASONING_EFFORTS+=("$effort")
     done < "$file"
-    # 하이브리드는 Claude team-lead(0번)와 Codex code-reviewer(1번) 두 파인만 둔다. 나머지 역할은 각 파인의 자식이 맡는다.
-    if [ "$TEAM_MODE" = hybrid ] && [ "${MEMBER_NAMES[*]}|${MEMBER_AGENTS[*]}" != "team-lead code-reviewer|claude codex" ]; then
-        echo "❌ MODE=hybrid는 team-lead|claude-*와 code-reviewer|gpt-* 두 줄만 이 순서로 둔다 ($file)" >&2
+    # 첫 줄 claude-*(0번 파인), 둘째 줄 gpt-*(1번 파인) 두 줄만 둔다. 나머지 역할은 각 파인의 자식이 맡는다.
+    if [ "${MEMBER_AGENTS[*]}" != "claude codex" ]; then
+        echo "❌ 멤버 줄은 'claude-*|effort'(0번 파인), 'gpt-*|effort'(1번 파인) 두 줄만 이 순서로 둔다 ($file)" >&2
         return 2
     fi
 }
 
 setup_load_team() {
-    # team/members.conf(프로젝트 파일 우선)를 읽어 NEED_CLAUDE·NEED_CODEX를 정한다. SCRIPT_DIR이 필요하다.
+    # team/members.conf(프로젝트 파일 우선)를 읽어 NEED_CLAUDE, NEED_CODEX를 정한다. SCRIPT_DIR이 필요하다.
     local project_path="${PROJECT_ARG:-${PROJECT_DIR:-$(pwd)}}" a
     PROJECT_DIR="$(cd "$project_path" 2>/dev/null && pwd -P)" \
         || { echo "프로젝트 경로를 찾을 수 없습니다: $project_path" >&2; exit 2; }
@@ -133,7 +128,7 @@ step() {
 }
 
 setup_install_agent_clis() {
-    # claude/rtk/codex CLI를 선택된 공급자에 맞게 설치한다. (node·npm이 준비된 뒤 호출)
+    # claude/rtk/codex CLI를 선택된 공급자에 맞게 설치한다. (node, npm이 준비된 뒤 호출)
     if [ "$NEED_CLAUDE" = true ]; then
         step "claude CLI 확인..."
         command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
@@ -157,8 +152,8 @@ setup_install_agent_clis() {
 }
 
 setup_prepare_linux_path() {
-    # WSL 비로그인 셸용 PATH 정리: Windows 상호운용 경로(/mnt/*)를 빼 Windows용 node·npm·CLI를 고르지 않게 하고,
-    # 기존 NVM·~/.local 도구를 앞에 둔다. 로그인 셸(bash -l)에 기대지 않는다.
+    # WSL 비로그인 셸용 PATH 정리: Windows 상호운용 경로(/mnt/*)를 빼 Windows용 node, npm, CLI를 고르지 않게 하고,
+    # 기존 NVM, ~/.local 도구를 앞에 둔다. 로그인 셸(bash -l)에 기대지 않는다.
     local nvm_bin kept
     nvm_bin="$(latest_nvm_bin)"
     kept="$(awk -v RS=: '{gsub(/\n/, "")} NF && $0 !~ /^\/mnt\//{printf "%s%s", sep, $0; sep=":"}' <<< "$PATH")"

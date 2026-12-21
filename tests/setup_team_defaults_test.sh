@@ -1,5 +1,5 @@
 #!/bin/bash
-# 기본 모델·추론 설정 상속, tmux 번호 기준 정규화, 경로의 글롭 문자 처리를 검증한다.
+# 기본 모델, 추론 설정 상속, tmux 번호 기준 정규화, 경로의 글롭 문자 처리를 검증한다.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -11,19 +11,19 @@ fail() { printf '실패: %s\n' "$*" >&2; exit 1; }
 
 source "$repo_dir/tests/lib.sh"
 load_functions write_codex_role_plugins codex_plugin_cache \
-    codex_plugin_source link_codex_base_assets prepare_codex_role_home \
-    start_codex_in_pane shell_quote say_state_exports create_team_session role_in role_path
+    link_codex_base_assets prepare_codex_role_home \
+    start_codex_in_pane shell_quote say_state_exports create_team_session role_path codex_gstack_skills
 TEAM_PATH="$PATH"
 BUSY_STATE_DIR=/state/busy REPORT_STATE_DIR=/state/say QUEUE_STATE_DIR=/state/queue PROJECT_DIR="${PROJECT_DIR:-/p}"
 YELLOW='' RED='' GREEN='' NC=''
 sleep() { :; }
 
-# ── 1. 기본 모델·추론 설정 상속 ─────────────────────────────────
+# ── 1. 기본 모델, 추론 설정 상속 ─────────────────────────────────
 base_codex_home="$test_dir/base"
-declare -A CODEX_PLUGIN_ROLES=([sample@local]='developer')
+CODEX_PLUGINS=(sample@local)
 mkdir -p "$base_codex_home"
 write_base() { printf '%s' "$1" > "$base_codex_home/config.toml"; }
-toml_get() { # <파일> <점 경로> : 최상위·테이블 값을 JSON으로 출력(없으면 null)
+toml_get() { # <파일> <점 경로> : 최상위, 테이블 값을 JSON으로 출력(없으면 null)
     python3 -I - "$1" "$2" <<'PY'
 import json, sys, tomllib
 data = tomllib.load(open(sys.argv[1], "rb"))
@@ -34,8 +34,8 @@ PY
 }
 
 write_base $'model = "model-a"\nmodel_reasoning_effort = "low"\n\n[projects."/x"]\nmodel = "should-not-copy"\ntrust_level = "trusted"\n'
-role_home="$test_dir/team/developer/.codex-home"
-write_codex_role_plugins developer "$role_home"
+role_home="$test_dir/team/codex/.codex-home"
+write_codex_role_plugins "$role_home"
 [ "$(toml_get "$role_home/config.toml" model)" = '"model-a"' ] || fail '기본 모델이 상속되지 않음'
 [ "$(toml_get "$role_home/config.toml" model_reasoning_effort)" = '"low"' ] || fail '기본 추론 강도가 상속되지 않음'
 [ "$(toml_get "$role_home/config.toml" projects)" = 'null' ] || fail '사용자 설정 전체가 복사됨'
@@ -45,20 +45,20 @@ grep -qF 'should-not-copy' "$role_home/config.toml" && fail '테이블 안의 mo
 
 # 기존 .team 재사용: 사용자 기본 설정이 바뀌면 재실행 후 따라간다(이전 값에 고정되지 않는다).
 write_base $'model = "model-b"\nmodel_reasoning_effort = "high"\n'
-write_codex_role_plugins developer "$role_home"
+write_codex_role_plugins "$role_home"
 [ "$(toml_get "$role_home/config.toml" model)" = '"model-b"' ] || fail '바뀐 기본 모델이 반영되지 않음'
 [ "$(toml_get "$role_home/config.toml" model_reasoning_effort)" = '"high"' ] || fail '바뀐 기본 추론 강도가 반영되지 않음'
 # 사용자 설정에 키가 없거나 파일이 없어도 정상이고, 이전 값이 남지 않는다.
 write_base $'[projects."/x"]\ntrust_level = "trusted"\n'
-write_codex_role_plugins developer "$role_home"
+write_codex_role_plugins "$role_home"
 [ "$(toml_get "$role_home/config.toml" model)" = 'null' ] && [ "$(toml_get "$role_home/config.toml" model_reasoning_effort)" = 'null' ] || fail '키가 없는데 이전 값이 남음'
 rm "$base_codex_home/config.toml"
-write_codex_role_plugins developer "$role_home"
+write_codex_role_plugins "$role_home"
 [ "$(toml_get "$role_home/config.toml" plugins/sample@local/enabled)" = 'true' ] || fail '기본 설정 파일 없음에서 실패'
 # 기본 홈은 읽기만 한다.
 write_base $'model = "model-a"\n'
 before="$(sha256sum < "$base_codex_home/config.toml")"
-write_codex_role_plugins developer "$role_home"
+write_codex_role_plugins "$role_home"
 [ "$(sha256sum < "$base_codex_home/config.toml")" = "$before" ] || fail '기본 홈 config가 수정됨'
 
 # MEMBERS의 명시 값은 실행 인자로 전달되고, 비우면 인자가 없어 상속값이 쓰인다(재실행 A→B, 명시→빈칸).
@@ -72,7 +72,7 @@ tmux() {
 }
 mkdir -p "$test_dir/bin" "$test_dir/fakebin"; printf '#!/bin/bash\n' > "$test_dir/fakebin/codex"; chmod +x "$test_dir/fakebin/codex"
 PATH="$test_dir/fakebin:$PATH"
-sent() { start_codex_in_pane s:0.1 "$1" developer "$2"; cat "$test_dir/sent_cmd"; }
+sent() { start_codex_in_pane s:0.1 "$1" codex "$2"; cat "$test_dir/sent_cmd"; }
 cmd="$(sent model-a high)"
 [[ "$cmd" == *"--model 'model-a'"* && "$cmd" == *'model_reasoning_effort="high"'* ]] || fail '명시 값이 인자로 전달되지 않음'
 cmd="$(sent model-b medium)"
@@ -80,10 +80,10 @@ cmd="$(sent model-b medium)"
 cmd="$(sent model-b '')"
 [[ "$cmd" == *"--model 'model-b'"* && "$cmd" != *"model_reasoning_effort"* ]] || fail 'effort 명시→빈칸인데 이전 인자가 남음'
 write_base $'model = "user-default"\nmodel_reasoning_effort = "low"\n'
-write_codex_role_plugins developer "$role_home"
+write_codex_role_plugins "$role_home"
 [ "$(toml_get "$role_home/config.toml" model_reasoning_effort)" = '"low"' ] || fail 'effort 빈칸일 때 사용자 기본 effort가 쓰이지 않음'
 
-# ── 2. tmux 창·파인 번호: 사용자 설정이 1부터여도 팀 세션은 0부터 ──────
+# ── 2. tmux 창, 파인 번호: 사용자 설정이 1부터여도 팀 세션은 0부터 ──────
 unset -f tmux
 tmux() { command tmux -S "$sock" -f "$test_dir/tmux.conf" "$@"; }
 SESSION=team1
@@ -117,19 +117,10 @@ for weird in 'project[1]' 'pro*ject' 'pro?ject' 'pro[a-z]ject'; do
     : > "$test_dir/projectX/.team/developer/.codex-home/plugins/cache/local/sample/9.9/.codex-plugin/plugin.json"
     found="$(codex_plugin_cache "$home" sample@local)" || fail "$weird: 설치본을 못 찾음"
     [ "$found" = "$home/plugins/cache/local/sample/1.0" ] || fail "$weird: 다른 경로를 잡음: $found"
-    # 재사용: 이 홈의 설치본을 다른 역할이 연결해서 쓴다.
-    base_codex_home="$test_dir/emptybase" codex_assets_home="$test_dir/noassets" TEAM_SKILLS_ROOT="$test_dir/$weird/.team"
-    other="$TEAM_SKILLS_ROOT/code-reviewer/.codex-home"
-    codex() { printf 'codex %s\n' "$*" >> "$test_dir/calls"; }
-    : > "$test_dir/calls"
-    CODEX_PLUGIN_ROLES=([sample@local]='code-reviewer')
-    out="$(prepare_codex_role_home code-reviewer "$other")"
-    [[ "$out" == *"sample@local 로컬에 이미 설치됨(다른 홈 설치본 재사용) → code-reviewer"* ]] || fail "$weird: 재사용 실패: $out"
-    ! grep -q 'plugin add' "$test_dir/calls" || fail "$weird: 재사용 대신 재설치"
     rm -rf "$test_dir/$weird" "$test_dir/projectX"
 done
 
-# 기존 동작 보존: 다른 마켓플레이스의 동명 플러그인·빈 캐시는 설치본이 아니고, 여러 버전 중 최신을 고른다.
+# 기존 동작 보존: 다른 마켓플레이스의 동명 플러그인, 빈 캐시는 설치본이 아니고, 여러 버전 중 최신을 고른다.
 home="$test_dir/home"
 make_cache "$home" sample@other 1.0
 mkdir -p "$home/plugins/cache/local/sample/empty"
