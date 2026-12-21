@@ -17,4 +17,5 @@ CODEX_PLUGINS=(
 )
 
 # gstack Codex 스킬. 설치본의 gstack- 접두어는 로더가 붙인다.
-CODEX_GSTACK_SKILLS=(review)
+# 브라우저를 쓰는 스킬(qa-only, diagram)은 Chromium이 필요하다.
+CODEX_GSTACK_SKILLS=(review qa-only diagram)

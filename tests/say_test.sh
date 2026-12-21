@@ -93,10 +93,9 @@ FAKE_ROLE_PANES='1 architect' FAKE_TITLE_PANES='1 DISPLAY_NAME' FAKE_TMUX_STATE=
     "$repo_dir/bin/say" architect 'role-addressed message'
 grep -q -- '-t :0.1 -l -- role-addressed message' "$test_dir/tmux.log"
 
-# @role이 없는 기존 pane은 이전처럼 제목으로 찾아야 한다.
-FAKE_ROLE_PANES='2 ' FAKE_TITLE_PANES='2 ARCHITECT' FAKE_TMUX_STATE='$7:%9' \
-    "$repo_dir/bin/say" architect 'title-fallback message'
-grep -q -- '-t :0.2 -l -- title-fallback message' "$test_dir/tmux.log"
+# @role이 없는 pane은 제목으로 찾지 않고 알 수 없는 역할로 실패한다.
+! FAKE_ROLE_PANES='2 ' FAKE_TITLE_PANES='2 ARCHITECT' FAKE_TMUX_STATE='$7:%9' \
+    "$repo_dir/bin/say" architect 'title-fallback message' 2>/dev/null
 
 # claude 역할이 없으면 claude 주소는 알 수 없는 역할로 실패한다(별칭 없음).
 ! FAKE_ROLE_PANES='0 worker-c' FAKE_TITLE_PANES='0 WRITER' "$repo_dir/bin/say" claude 'x' 2>/dev/null
@@ -535,16 +534,13 @@ if grep -q 'Enter' "$FAKE_TMUX_LOG"; then echo '⑮ 교체된 파인에 Enter를
 grep -q '^00000000000000d1' "$q" || { echo '⑮ 요청이 큐에 남지 않음'; exit 1; }
 rm -rf "$q.lock" "$q"; unset FAKE_PANE_PID_FILE
 
-# ⑯ 원장에는 본문 없이 Task, Result, 지적 ID가 남고 team tasks가 지적별 재작업을 집계한다.
+# ⑯ 원장에는 본문 없이 Task, Result가 남는다.
 rm -f "$SAY_BUSY_DIR/_7__88" "$SAY_BUSY_DIR/events.jsonl"
 FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, bad, fix; F2: b.py' 2>/dev/null
 rm -f "$SAY_BUSY_DIR/_7__88"
 FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, still bad' 2>/dev/null
-grep -q '"task": "T9", "result": "changes-requested", "findings": "F1,F2"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑯ 원장 필드: $(cat "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+grep -q '"task": "T9", "result": "changes-requested"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑯ 원장 필드: $(cat "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
 if grep -q 'bad' "$SAY_BUSY_DIR/events.jsonl"; then echo '⑯ 원장에 본문이 남음'; exit 1; fi
-tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" T9)"
-grep -q '^Task T9: 메시지 2건' <<< "$tasks" && grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" && grep -q '^  F2: 수정요청 1회' <<< "$tasks" \
-    || { echo "⑯ tasks 집계: $tasks"; exit 1; }
 
 # ⑰ 짧은 메시지도 submitted를 남기고, 즉시 전송 실패도 failed를 남긴다.
 rm -f "$SAY_BUSY_DIR/_7__89"
@@ -554,48 +550,6 @@ if FAKE_CAPTURE_SCREEN='> direct failure body' SAY_NOWAIT=1 SAY_MESSAGE_ID=00000
     "$repo_dir/bin/say" demo:0.1 'direct failure body' 2>/dev/null; then echo '⑰ 잔류가 성공'; exit 1; fi
 grep -q '"id": "00000000000000e2", "event": "failed".*"reason": "input_left"' "$SAY_BUSY_DIR/events.jsonl" || { echo '⑰ 즉시 전송 실패 failed 없음'; exit 1; }
 
-# ⑱ 점이 든 Task ID를 보존하고, 같은 지적 ID라도 작성자가 다르면 교착 횟수를 따로 센다.
-rm -f "$SAY_BUSY_DIR/_7__91"
-FAKE_TMUX_STATE='$7:%91' "$repo_dir/bin/say" demo:0.1 '[codex] Task: ROLE.2. Result: changes-requested. Items: F2 x' 2>/dev/null
-python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" ROLE.2 | grep -q '^Task ROLE.2:' || { echo '⑱ 점 든 Task ID 손실'; exit 1; }
-for to in worker-a worker-b; do
-    python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=R9 result=changes-requested findings=F1 from=codex "to=$to"
-done
-tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" R9)"
-if grep -q '교착 기준 도달' <<< "$tasks"; then echo "⑱ 작성자별로 세지 않음: $tasks"; exit 1; fi
-grep -q '^  F1: 수정요청 2회' <<< "$tasks" && grep -q '^    worker-b: 수정요청 1회' <<< "$tasks" || { echo "⑱ 합계나 작성자 표시 없음: $tasks"; exit 1; }
-# ⑲ 0번 파인에 온 지적도 Owner의 자식별로 교착 횟수를 센다.
-rm -f "$SAY_BUSY_DIR/_7__92"
-FAKE_TMUX_STATE='$7:%92' "$repo_dir/bin/say" demo:0.1 '[codex] Task: H9. Result: changes-requested. Owner: F1=backend,F2=frontend. Items: F1 x; F2 y' 2>/dev/null
-grep -q '"owner": "F1=backend,F2=frontend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 원장에 owner 없음: $(tail -3 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
-python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H9 result=changes-requested findings=F1 from=codex to=claude owner=frontend
-tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H9)"
-if grep -q '교착 기준 도달' <<< "$tasks"; then echo "⑲ 자식별로 세지 않음: $tasks"; exit 1; fi
-grep -q '^    backend: 수정요청 1회' <<< "$tasks" && grep -q '^    frontend: 수정요청 1회' <<< "$tasks" && grep -q '^  F2: 수정요청 1회' <<< "$tasks" \
-    || { echo "⑲ 자식별 표시 없음: $tasks"; exit 1; }
-python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H9 result=changes-requested findings=F1 from=codex to=claude owner=F1=backend
-python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H9 | grep -q '^    backend: 수정요청 2회, 수정 0회 (교착 기준 도달)' || { echo "⑲ 같은 자식의 교착 미검출"; exit 1; }
-# 쉼표 뒤 공백이 있어도 모든 지적의 자식을 남기고, 경로 나열이나 자식 여럿은 지적별 작성자로 쓰지 않는다.
-rm -f "$SAY_BUSY_DIR/_7__93"
-FAKE_TMUX_STATE='$7:%93' "$repo_dir/bin/say" demo:0.1 '[codex] Task: H10. Result: changes-requested. Owner: F1=backend, F2=frontend. Items: F1 x; F2 y' 2>/dev/null
-grep -q '"task": "H10".*"owner": "F1=backend,F2=frontend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 공백 든 Owner 손실: $(grep H10 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
-python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H11 result=changes-requested findings=F1 from=codex to=claude owner=backend=src/a.py
-python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H11 result=changes-requested findings=F1 from=codex to=claude owner=backend,frontend
-tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H11)"
-grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" && ! grep -q 'src/a.py' <<< "$tasks" || { echo "⑲ 모호한 Owner를 작성자로 씀: $tasks"; exit 1; }
-# 경로가 섞인 Owner(F3=src/a.py, src/a.py)는 앞부분(F3=src, src)만 잘라 작성자로 남기지 않는다. 이름 뒤 마침표로 끝나는 필드는 남긴다.
-for o in 'F3=src/a.py' 'src/a.py' 'F3=backend/x'; do
-    FAKE_TMUX_STATE='$7:%94' "$repo_dir/bin/say" demo:0.1 "[codex] Task: H12. Result: changes-requested. Owner: $o. Items: F3 x" 2>/dev/null
-done
-[ "$(grep -c '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl")" -ge 3 ] && ! grep '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl" | grep -q '"owner"' || { echo "⑲ 경로 섞인 Owner의 앞부분이 남음: $(grep H12 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
-FAKE_TMUX_STATE='$7:%95' "$repo_dir/bin/say" demo:0.1 '[codex] Task: H13. Result: changes-requested. Owner: backend' 2>/dev/null
-grep -q '"task": "H13".*"owner": "backend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 끝에 온 Owner 손실: $(grep H13 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
-# 직접 구현 경로의 지적 작성자는 claude다. 반려와 수정 모두 claude로 센다.
-FAKE_TMUX_STATE='$7:%96' "$repo_dir/bin/say" demo:0.1 '[codex] Task: H14. Result: changes-requested. Owner: F1=claude. Items: F1 x' 2>/dev/null
-FAKE_TMUX_STATE='$7:%97' "$repo_dir/bin/say" demo:0.1 '[codex] Task: H14. Result: changes-requested. Owner: F1=claude. Items: F1 x' 2>/dev/null
-tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H14)"
-grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" || { echo "직접 구현 Owner 집계: $tasks"; exit 1; }
-grep -q '"task": "H14".*"owner": "F1=claude"' "$SAY_BUSY_DIR/events.jsonl" || { echo "직접 구현 Owner 손실: $(grep H14 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
 unset FAKE_SERVER_GEN
 
 echo 'say generation tests passed'

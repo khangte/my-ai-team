@@ -50,7 +50,7 @@ gpt-6.2-sol|medium
   1. 리뷰의 작은 지적 직접 수정. 작은 지적은 지적 위치 국소 수정, 해석 여지 없음, 동작 의도 변경 없음, UI/보안/인증/권한/비밀값/데이터 삭제나 이전/외부 공개 인터페이스 아님을 모두 만족하는 것이다. 그 밖은 `changes-requested`다.
   2. UI 명세(`ui-designer` 결과).
 - 작은 지적 흐름: 1번 파인(Codex)은 리뷰 때 고치지 않는다. 작은 지적만 남으면 review를 승인으로 기록하고 회신에 `Followups: F1 <경로, 문제, 고칠 방향>; ...`를 붙인다. 0번 파인(Claude)이 승인된 변경을 커밋한 뒤(Followups가 있을 때만) `say codex "[claude] Task: <id>. Committed: <sha>"`로 알리고, 회신 전까지 그 파일을 건드리지 않는다. 1번 파인(Codex)은 지적을 고치고 관련 테스트를 돌린 뒤 자기가 고친 경로만 `git commit -- <경로>`로 커밋하고 `Result: followup-committed. Commit: <sha>. Items: <F1...>. Tests: <...>`로 회신한다.
-- 구현: [`bin/guard/git`](../../bin/guard/git)는 1번 파인(PATH 앞, `TEAM_GIT_COMMIT=1`)에서 `commit`만 허용하고 `merge`, `cherry-pick`, `revert`, `am`, `rebase`, `pull`, `commit-tree`는 계속 막는다. 자식의 `commit`, `push`는 `child-guard` 훅이 거부한다.
+- 구현: [`bin/guard/git`](../../bin/guard/git)는 1번 파인(PATH 앞, `TEAM_GIT_COMMIT=1`)에서 `git commit ... -- <경로>`만 허용하고(경로 없는 commit은 공유 index에 0번 파인이 stage한 파일까지 담으므로 거부) `merge`, `cherry-pick`, `revert`, `am`, `rebase`, `pull`, `commit-tree`는 계속 막는다. 자식의 `commit`, `push`는 `child-guard` 훅이 거부한다.
 - 한계: `TEAM_GIT_COMMIT`은 1번 파인에서 연 자식 프로세스도 물려받으므로 git 래퍼만으로는 자식을 막지 못한다. 자식 차단은 `child-guard`(Bash 훅)에 기댄다. 절대 경로 git이나 훅을 거치지 않는 도구는 지침으로만 막는다.
 - `snapshot verify`는 0번 파인(Claude)의 커밋 게이트다. 1번 파인(Codex)의 followup, 명세 커밋은 `snapshot`을 거치지 않으므로 verify를 막지 않는다. 0번 파인(Claude)이 Followups 파일을 건드리지 않는 순서로 같은 변경이 섞이지 않게 한다.
 - `CODEX_FULL_ACCESS=0`(sandbox `workspace-write`)이면 `.git`이 읽기 전용이라 커밋이 실패한다. setup이 git 공통 디렉터리를 `sandbox_workspace_write.writable_roots`로 추가한다.
@@ -64,7 +64,7 @@ gpt-6.2-sol|medium
 5. 커밋 전후 `snapshot verify --task <id> --staged|--commit HEAD --stage ...`. 필수 단계 지정 누락, 단계 순서 위반, 승인 뒤 변경, 판정자 권한 위반, 보류, 늦은 판정, 실패 판정은 모두 실패한다.
 
 - 자식을 기다릴 때는 완료 이벤트를 쓴다. Claude 0번 파인(Claude)은 결과가 바로 필요한 자식을 포그라운드로 호출하고, 백그라운드 자식은 완료 알림(`SubagentStop`)을 기다린다. Codex 1번 파인(Codex)은 `wait_agent`를 쓴다. `sleep`이나 상태 반복 확인으로 기다리지 않는다. 2026-12-21 비교 실행에서 0번 파인(Claude)이 백그라운드 자식을 `sleep 45`로 기다렸고 자식은 11초에 끝났다.
-- 지적 작성자는 그 경로를 쓴 쪽이다. 자식 흐름이면 자식이고, 직접 구현 경로면 0번 파인(Claude)다. 회신에 `Owner: F1=backend, F2=frontend`(하나면 `Owner: backend`, 직접 구현이면 `Owner: F1=claude`)를 적으면 `team tasks`가 지적과 작성자별로 반려와 수정을 세어 교착을 표시한다. 자식 이름 여럿을 `=` 없이 나열하거나 경로를 적은 `Owner`는 어느 지적의 작성자인지 알 수 없어 세지 않는다.
+- 지적 작성자는 그 경로를 쓴 쪽이다. 자식 흐름이면 자식이고, 직접 구현 경로면 0번 파인(Claude)다. 회신에 `Owner: F1=backend, F2=frontend`(하나면 `Owner: backend`, 직접 구현이면 `Owner: F1=claude`)를 적는다.
 - 단순한 읽기(파일 한두 개, `grep`, `git status`, `snapshot`, `team usage`)와 해석 여지 없는 문서 수정은 0번 파인(Claude)이 직접 한다.
 - 직접 구현 경로: 고칠 파일이 하나이고, 요구와 완료조건이 분명하고, 테스트 명령을 알고, 위험이 낮고(UI, 보안, 인증, 권한, 비밀값, 데이터 삭제나 이전, 외부 공개 인터페이스가 아님), 원인이 불확실하지 않으면 0번 파인(Claude)이 직접 고친다. 유형은 `small`, `Owner: claude`이고 반려 수정도 0번 파인(Claude)이 한다. 같은 식별자로 `tests`를 기록하고 codex 리뷰는 생략하지 않는다. 조건이 깨지면 자식 흐름으로 바꾼다.
 - 사용자가 위임을 지시하면 따른다. 복잡하거나 불확실한 작업, UI, 보안 작업은 자식 흐름을 쓴다. 서로 의존하지 않고 쓰는 경로가 겹치지 않는 자식만 병렬로 부른다.

@@ -4,13 +4,13 @@ set -eo pipefail
 usage() {
     echo '사용법: team doctor [프로젝트_경로] | team status [--watch] [프로젝트_경로]'
     echo '        team failures [프로젝트_경로] | team retry <실패_ID> [프로젝트_경로]'
-    echo '        team tasks [Task_ID] [프로젝트_경로] | team usage <Task_ID> [프로젝트_경로]'
+    echo '        team usage <Task_ID> [프로젝트_경로]'
     echo '        team restart-role <역할> [claude-*|gpt-* 모델] [프로젝트_경로]'
 }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    doctor|status|failures|retry|restart-role|tasks|usage) action="$1"; shift ;;
+    doctor|status|failures|retry|restart-role|usage) action="$1"; shift ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -33,11 +33,6 @@ if [ "$action" = restart-role ]; then
     shift
     # 모델은 공급자 접두사로 경로와 구분한다.
     case "${1:-}" in claude-*|gpt-*) restart_model="$1"; shift ;; esac
-fi
-
-task_filter=-
-if [ "$action" = tasks ] && [ -n "${1:-}" ] && [ ! -d "$1" ]; then
-    task_filter="$1"; shift
 fi
 
 watch=false
@@ -210,13 +205,9 @@ if [ "$action" = doctor ]; then
     check_tool rg || true
     check_tool timeout || true
     check_tool realpath || true
-    if [ "$NEED_CLAUDE" = true ]; then
-        if check_tool claude; then check_auth claude 'Claude에서 /login 실행' auth status; fi
-        check_tool rtk || true
-    fi
-    if [ "$NEED_CODEX" = true ] && check_tool codex; then
-        check_auth codex 'codex login 실행' login status
-    fi
+    if check_tool claude; then check_auth claude 'Claude에서 /login 실행' auth status; fi
+    check_tool rtk || true
+    if check_tool codex; then check_auth codex 'codex login 실행' login status; fi
     if check_tool tmux; then
         if find_session; then
             show_status || failures=1
@@ -228,12 +219,6 @@ if [ "$action" = doctor ]; then
 fi
 
 command -v tmux >/dev/null || { echo 'tmux를 설치하거나 PATH를 확인하세요.' >&2; exit 1; }
-if [ "$action" = tasks ]; then
-    # 원장의 인계로 Task 전체 대기 시간과 지적 ID별 재작업을 따로 드러낸다.
-    load_session || exit 1
-    python3 -I "$SCRIPT_DIR/lib/team-receipt.py" tasks "$busy_dir" "$task_filter"
-    exit
-fi
 if [ "$action" = failures ] || [ "$action" = retry ]; then
     load_session
     if [ "$action" = failures ]; then

@@ -336,11 +336,10 @@ fence_strip() {
 # ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude, Codex 공용) ──
 merge_team_md() {
     # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
-    # AGENTS.md는 내용을 병합하지 않고 커스터마이즈 지침 파일 경로를 가리키는 한 줄만 관리 블록에 쓴다.
-    # 프로젝트에 team/common/AGENTS.md가 있으면 그 파일을, 없으면 ai-setup 원본을 가리킨다.
-    # 그 밖의 파일(CLAUDE.md)은 team/common/<파일명> 전체를 병합한다.
+    # AGENTS.md는 지침 본문을 관리 블록에 병합한다. 프로젝트에 team/common/AGENTS.md가 있으면 그 본문을,
+    # 없으면 ai-setup 원본 본문을 쓴다. 그 밖의 파일(CLAUDE.md)은 team/common/<파일명> 전체를 병합한다.
     if [ "$1" != AGENTS.md ]; then _merge_team_md_src "$@" "$SCRIPT_DIR/team/common/$1"; return; fi
-    # 이 저장소 자체의 AGENTS.md는 사람이 관리하는 한 줄 파일이므로 건드리지 않는다.
+    # 이 저장소 자체의 AGENTS.md는 원본으로의 링크이므로 건드리지 않는다.
     [ "$(realpath "$PROJECT_DIR")" != "$(realpath "$SCRIPT_DIR")" ] || return 0
     # 프로젝트 AGENTS.md가 지침 원본(프로젝트 사본, ai-setup 원본)으로의 링크면 원본에 자기 참조를 쓰지 않는다.
     local dst_real cand
@@ -352,11 +351,9 @@ merge_team_md() {
         [ ! "$PROJECT_DIR/AGENTS.md" -ef "$cand" ] || return 0
         [ -z "$dst_real" ] || [ "$dst_real" != "$(realpath "$cand" 2>/dev/null || echo "$cand")" ] || return 0
     done
-    local ref="$SCRIPT_DIR/team/common/AGENTS.md" tmp rc
-    [ ! -f "$PROJECT_DIR/team/common/AGENTS.md" ] || ref="team/common/AGENTS.md"
-    tmp="$(mktemp)"; printf '팀 지침: `%s`\n' "$ref" > "$tmp"
-    _merge_team_md_src "$@" "$tmp" && rc=0 || rc=$?
-    rm -f "$tmp"; return "$rc"
+    local src="$SCRIPT_DIR/team/common/AGENTS.md"
+    [ ! -f "$PROJECT_DIR/team/common/AGENTS.md" ] || src="$PROJECT_DIR/team/common/AGENTS.md"
+    _merge_team_md_src "$@" "$src"
 }
 
 _merge_team_md_src() {
@@ -941,7 +938,7 @@ install_claude_gstack() {
         return 1
     fi
     git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$GSTACK_DIR" -q || return 1
-    # 비대화형 setup은 질문 없이 기본값을 쓴다. 등록되는 전역 훅은 팀 파인(--setting-sources project)에 로드되지 않는다.
+    # 비대화형 setup은 질문 없이 기본값을 쓴다. 전역 훅(~/.claude/settings.json)은 팀 파인에도 로드된다.
     if (cd "$GSTACK_DIR" && timeout 600 ./setup --host claude </dev/null); then
         echo "  ✅  gstack 새로 설치됨"
     else

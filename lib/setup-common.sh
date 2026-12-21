@@ -92,34 +92,21 @@ load_team_members() {
 }
 
 setup_load_team() {
-    # team/members.conf(프로젝트 파일 우선)를 읽어 NEED_CLAUDE, NEED_CODEX를 정한다. SCRIPT_DIR이 필요하다.
-    local project_path="${PROJECT_ARG:-${PROJECT_DIR:-$(pwd)}}" a
+    # team/members.conf(프로젝트 파일 우선)를 읽어 MEMBER_AGENTS를 채운다. SCRIPT_DIR이 필요하다.
+    local project_path="${PROJECT_ARG:-${PROJECT_DIR:-$(pwd)}}"
     PROJECT_DIR="$(cd "$project_path" 2>/dev/null && pwd -P)" \
         || { echo "프로젝트 경로를 찾을 수 없습니다: $project_path" >&2; exit 2; }
 
     local members_file
     members_file="$(team_members_file "$SCRIPT_DIR" "$PROJECT_DIR")" || exit 2
     load_team_members "$members_file" || exit 2
-
-    NEED_CLAUDE=false
-    NEED_CODEX=false
-    [ "${#MEMBER_AGENTS[@]}" -gt 0 ] || { echo "팀 구성이 없습니다. $members_file에 멤버 줄을 추가하세요." >&2; exit 2; }
-    for a in "${MEMBER_AGENTS[@]}"; do
-        case "$a" in
-            claude) NEED_CLAUDE=true ;;
-            codex)  NEED_CODEX=true ;;
-            *) echo "지원하지 않는 에이전트: '$a' ($members_file 확인)" >&2; exit 2 ;;
-        esac
-    done
 }
 
 setup_plan() {
-    # 단계 수(TOTAL)를 계산하고 선택된 공급자를 출력한다. 기본 단계 수를 인자로 받는다.
-    TOTAL="$1"
-    [ "$NEED_CLAUDE" = true ] && TOTAL=$((TOTAL + 2))
-    [ "$NEED_CODEX" = true ] && TOTAL=$((TOTAL + 1))
+    # 단계 수(TOTAL)를 계산하고 설치 대상 공급자(claude, codex)를 출력한다. 기본 단계 수를 인자로 받는다.
+    TOTAL=$(( $1 + 3 ))
     STEP=0
-    echo "설치 대상 공급자: $([ "$NEED_CLAUDE" = true ] && printf 'claude ')$([ "$NEED_CODEX" = true ] && printf 'codex')"
+    echo "설치 대상 공급자: claude codex"
 }
 
 step() {
@@ -128,27 +115,23 @@ step() {
 }
 
 setup_install_agent_clis() {
-    # claude/rtk/codex CLI를 선택된 공급자에 맞게 설치한다. (node, npm이 준비된 뒤 호출)
-    if [ "$NEED_CLAUDE" = true ]; then
-        step "claude CLI 확인..."
-        command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
-        echo "  ✅ claude $(claude --version 2>/dev/null | head -1)"
+    # claude, rtk, codex CLI를 설치한다. (node, npm이 준비된 뒤 호출)
+    step "claude CLI 확인..."
+    command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
+    echo "  ✅ claude $(claude --version 2>/dev/null | head -1)"
 
-        step "rtk 확인..."
-        # Dockerfile과 같은 버전으로 고정한다.
-        command -v rtk &>/dev/null || curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | RTK_VERSION="${RTK_VERSION:-v0.43.0}" sh
-        if command -v rtk &>/dev/null; then
-            echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
-        else
-            echo "  ⚠️ rtk 설치 확인 실패 — PATH를 확인하세요" >&2
-        fi
+    step "rtk 확인..."
+    # Dockerfile과 같은 버전으로 고정한다.
+    command -v rtk &>/dev/null || curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | RTK_VERSION="${RTK_VERSION:-v0.43.0}" sh
+    if command -v rtk &>/dev/null; then
+        echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
+    else
+        echo "  ⚠️ rtk 설치 확인 실패 — PATH를 확인하세요" >&2
     fi
 
-    if [ "$NEED_CODEX" = true ]; then
-        step "codex CLI 확인..."
-        command -v codex &>/dev/null || npm install -g @openai/codex
-        echo "  ✅ codex $(codex --version 2>/dev/null | head -1)"
-    fi
+    step "codex CLI 확인..."
+    command -v codex &>/dev/null || npm install -g @openai/codex
+    echo "  ✅ codex $(codex --version 2>/dev/null | head -1)"
 }
 
 setup_prepare_linux_path() {

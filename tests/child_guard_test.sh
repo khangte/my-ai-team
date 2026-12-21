@@ -13,7 +13,7 @@ guard() { # <agent_id 또는 빈 값> <명령> : 종료 코드를 출력한다
 # ① 자식(agent_id 있음)의 전송, tmux, 판정 기록, 커밋, push는 래퍼나 하위 셸 안에 있어도 거부한다.
 for c in 'say :0.0 hi' '/opt/ai-setup/bin/say claude "done"' 'cd /p && tmux send-keys -t 1 x Enter' \
          'SAY_NOWAIT=1 say codex x' 'rtk say x' 'snapshot record --task T --stage review --expect x a' \
-         'snapshot start --task T --kind small' 'git -C /p commit -m x' 'env A=1 git push origin main' \
+         'snapshot start --task T --kind small' 'git -C /p commit -m x' 'git --config-env user.name=A commit -m x' 'env A=1 git push origin main' \
          'bash -c "say x"' 'echo "$(say x)"' 'true; git commit -qm x'; do
     [ "$(guard a1 "$c")" = 2 ] || fail "① 자식 명령이 통과함: $c"
 done
@@ -37,8 +37,14 @@ gg() { env "$@" PATH="$repo_dir/bin/guard:$PATH" git -C "$g/r" "${GITARGS[@]}"; 
 GITARGS=(add f); gg TEAM_X=1 || fail '⑤ guard가 add를 막음'
 GITARGS=(commit -qm x); ! gg TEAM_X=1 2>/dev/null || fail '⑤ 환경변수 없이 commit이 통과함'
 [ -z "$(git -C "$g/r" log --oneline 2>/dev/null)" ] || fail '⑤ 막았는데 커밋이 생김'
+# index를 공유하므로 1번 파인의 경로 없는 commit은 막는다. 0번 파인이 stage한 o가 섞이면 안 된다.
+echo o > "$g/r/o"; git -C "$g/r" add o
+for a in "commit -qm x" "commit -qm x --" "commit -qam x"; do
+    read -ra GITARGS <<< "$a"; ! gg TEAM_GIT_COMMIT=1 2>/dev/null || fail "⑤ 경로 없는 '$a'가 통과함"
+done
 GITARGS=(commit -qm x -- f); gg TEAM_GIT_COMMIT=1 || fail '⑤ 1번 파인의 commit이 막힘'
 [ "$(git -C "$g/r" log --oneline | wc -l)" = 1 ] || fail '⑤ 1번 파인의 commit이 만들어지지 않음'
+[ "$(git -C "$g/r" show --name-only --format= HEAD)" = f ] || fail '⑤ 1번 파인 커밋에 stage된 다른 파일이 섞임'
 for c in merge cherry-pick revert am rebase pull commit-tree; do
     GITARGS=("$c" HEAD); ! gg TEAM_GIT_COMMIT=1 2>/dev/null || fail "⑤ 1번 파인에서 $c가 통과함"
 done
@@ -65,7 +71,10 @@ done
 [ "$(agent_call frontend '' claude-sonnet-5-5)" = 0 ] || fail '⑥ 같은 모델의 전역 지정이 막힘'
 [ "$(agent_call backend opus)" = 0 ] || fail '⑥ 고정하지 않은 자식의 model 인자가 막힘'
 grep -qx 'model: claude-sonnet-5-5' "$repo_dir/.claude/agents/frontend.md" || fail '⑥ frontend 정의의 모델 고정 없음'
-grep -qF '"frontend": "claude-sonnet-5-5"' "$repo_dir/lib/team-child-guard.py" || fail '⑥ 훅의 고정 모델이 정의와 다름'
+# 고정값은 훅 cwd의 정의 파일 model: 줄을 따라간다.
+tmp_cwd="$(mktemp -d)"; mkdir -p "$tmp_cwd/.claude/agents"; printf -- '---\nmodel: claude-opus-5-5\n---\n' > "$tmp_cwd/.claude/agents/frontend.md"
+[ "$(python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"subagent_type":"frontend","model":"claude-sonnet-5-5"}}))' "$tmp_cwd" | "$repo_dir/bin/child-guard" 2>/dev/null; echo $?)" = 2 ] || fail '⑥ cwd 정의의 고정 모델을 따르지 않음'
+rm -rf "$tmp_cwd"
 
 # ⑦ Design QA 자식의 모델 고정(codex 파인은 항상 Playwright MCP를 가진다).
 grep -q '^model = "gpt-6.3-astra"$' "$repo_dir/.codex/agents/design-qa.toml" || fail '⑦ Design QA 모델이 Astra가 아님'

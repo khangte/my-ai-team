@@ -98,7 +98,7 @@ gpt-6.2-sol|medium
 | 설정 파일 | 적용 방식 |
 | --- | --- |
 | `team/common/CLAUDE.md` | 대상 프로젝트 루트의 `CLAUDE.md`에 마커 블록으로 병합(심볼릭 링크면 실제 파일, 이미 있는 `@import` 줄은 중복하지 않음) |
-| `team/common/AGENTS.md` | 커스터마이즈 가능한 팀 지침 원본(공통, 0번 파인 전용, 1번 파인 전용 절). Claude와 Codex가 같은 파일을 읽는다. 대상 프로젝트 `AGENTS.md`에는 이 파일 경로를 가리키는 한 줄만 마커 블록으로 기록 |
+| `team/common/AGENTS.md` | 커스터마이즈 가능한 팀 지침 원본(공통, 0번 파인 전용, 1번 파인 전용 절). Claude와 Codex가 같은 파일을 읽는다. setup은 이 본문(프로젝트에 사본이 있으면 그 사본)을 대상 프로젝트 `AGENTS.md`의 마커 블록에 병합 |
 | `team/config.claude.sh`/`team/config.codex.sh` | 설치할 플러그인 목록과 gstack 스킬 목록. 프로젝트 파일이 있으면 기본 목록을 통째로 대체 |
 
 - Claude 플러그인은 목록 전체를 이 프로젝트에만 설치한다(`claude plugin install <플러그인> --scope local`). 이 프로젝트 local 범위에 이미 설치, 활성화돼 있으면 "이미 설치됨"만 출력
@@ -166,6 +166,6 @@ ai-setup/
 ├── team/                # 기본 팀 구성, 역할 지침, 플러그인, 스킬 목록 (common/: 대상 프로젝트 루트에 병합되는 파일)
 ├── .claude/agents/      # Claude 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
 ├── .codex/agents/       # Codex 서브에이전트 정의 (researcher.toml, reviewer.toml, design-qa.toml, ui-designer.toml)
-├── CLAUDE.md/AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md를 가리키는 한 줄)
+├── CLAUDE.md/AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md로의 심볼릭 링크)
 └── docs/                # 가이드(guides/), 팀 구조 그림(diagrams/)
 ```

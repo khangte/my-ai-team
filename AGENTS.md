@@ -1,1 +1,1 @@
-팀 지침: `team/common/AGENTS.md`
+team/common/AGENTS.md

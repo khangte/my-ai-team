@@ -499,15 +499,14 @@ grep -q '/hooks 메뉴 처리와 입력 화면 복귀를 확인하지 못했습�
     printf '저장소 자체 지침\n' > "$SCRIPT_DIR/AGENTS.md"
     printf 'v1\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
     printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
-    # AGENTS.md에는 원본 내용 대신 원본 경로를 가리키는 한 줄만 기록하고, 재실행해도 블록은 하나다.
+    # AGENTS.md 관리 블록에는 원본 본문이 병합되고, 재실행해도 블록은 하나다.
     for _ in 1 2; do merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null; done
-    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\n팀 지침: `%s/team/common/AGENTS.md`\n<!-- ai-setup:codex:end -->' "$SCRIPT_DIR")" ] || fail 'AGENTS.md 참조 줄 병합/멱등 오류'
-    # 임시 디렉터리 이름에 v1이 섞일 수 있으므로 부분 문자열이 아니라 줄 전체로 본다.
-    ! grep -qxF -e v1 -e '저장소 자체 지침' "$PROJECT_DIR/AGENTS.md" || fail 'AGENTS.md에 원본 내용이 병합됨'
-    # 프로젝트의 team/common/AGENTS.md가 있으면 원본 대신 그 사본을 가리키고, 블록은 갱신된다.
+    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\nv1\n<!-- ai-setup:codex:end -->')" ] || fail 'AGENTS.md 본문 병합/멱등 오류'
+    ! grep -qxF '저장소 자체 지침' "$PROJECT_DIR/AGENTS.md" || fail 'AGENTS.md에 루트 파일 내용이 병합됨'
+    # 프로젝트의 team/common/AGENTS.md가 있으면 원본 대신 그 사본 본문이 병합되고, 블록은 갱신된다.
     mkdir -p "$PROJECT_DIR/team/common"; printf 'p\n' > "$PROJECT_DIR/team/common/AGENTS.md"
     merge_team_md AGENTS.md codex x >/dev/null
-    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\n팀 지침: `team/common/AGENTS.md`\n<!-- ai-setup:codex:end -->')" ] || fail '프로젝트 사본 우선 참조 오류'
+    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\np\n<!-- ai-setup:codex:end -->')" ] || fail '프로젝트 사본 우선 병합 오류'
     rm -rf "$PROJECT_DIR/team"
     # 끝 마커가 없으면 사용자 내용을 지우지 않고 병합을 건너뛴다.
     printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용\n' > "$PROJECT_DIR/AGENTS.md"

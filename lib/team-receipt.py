@@ -7,7 +7,6 @@
   unsubmit <busy_dir> <state_key> <id>                            되돌린 제출 한 건을 .pending에서 지운다
   finish  <busy_dir> <state_key> [파인 세대]                      Stop 훅. 이번 턴의 요청을 종료로 기록한다
   received <busy_dir> <id>                                        그 요청이 수신된 적 있으면 exit 0
-  tasks   <busy_dir> <task|->                                     Task별 인계 수, 경과 시간, 지적 ID별 재작업을 출력한다
 
 원장은 <busy_dir>/events.jsonl이다. 이벤트는 queued, submitted, received, finished, failed이며 retry_of로 원래 요청을 잇는다.
 finish는 이번 턴이 받은 요청이 참고 알림(kind=note)이면 exit 0이다. Stop 훅은 그때 미보고 신호를 보내지 않는다.
@@ -20,7 +19,6 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 import sys
 import time
 
@@ -40,14 +38,6 @@ def append_event(busy_dir, msg_id, event, **fields):
         os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode())
     finally:
         os.close(fd)
-
-
-def read_ledger(busy_dir):
-    try:
-        with open(os.path.join(busy_dir, "events.jsonl"), encoding="utf-8") as ledger:
-            return [json.loads(line) for line in ledger if line.strip()]
-    except (FileNotFoundError, json.JSONDecodeError):
-        return []
 
 
 def write_atomic(path, line):
@@ -159,55 +149,6 @@ elif action == "finish":
     except OSError:
         pass
     sys.exit(0 if kind == "note" else 1)
-elif action == "tasks":
-    # key 자리는 출력할 Task ID(전체는 -)다. 큐 적재(없으면 제출) 기준으로 메시지를 센다.
-    tasks = {}
-    seen = set()
-    try:
-        with open(os.path.join(busy_dir, "events.jsonl"), encoding="utf-8") as ledger:
-            entries = [json.loads(line) for line in ledger if line.strip()]
-    except FileNotFoundError:
-        entries = []
-    for entry in entries:
-        task = entry.get("task")
-        if not task or entry.get("event") not in ("queued", "submitted") or (key != "-" and task != key):
-            continue
-        if entry["id"] in seen:
-            continue
-        seen.add(entry["id"])
-        item = tasks.setdefault(task, {"first": entry["time"], "last": entry["time"], "count": 0, "results": {}, "findings": {}})
-        item["last"] = entry["time"]
-        item["count"] += 1
-        result = entry.get("result", "-")
-        item["results"][result] = item["results"].get(result, 0) + 1
-        # 교착 기준은 같은 지적과 같은 작성자 단위다. 같은 ID라도 작성자가 다르면 따로 센다.
-        # 0번 파인은 여러 자식의 결과를 통합하므로 owner(자식) 표시가 있으면 그 자식을 작성자로 본다.
-        author = entry.get("to", "-") if result == "changes-requested" else entry.get("from", "-")
-        # owner는 "F1=자식,F2=자식" 또는 자식 하나다. 지적 ID가 아닌 키(경로 등)와 여러 자식의 나열은 지적별 작성자로 쓰지 않는다.
-        parts = [o for o in entry.get("owner", "").split(",") if o]
-        owners = {k: v for k, _, v in (o.partition("=") for o in parts) if re.fullmatch(r"F[0-9]+", k) and v}
-        bare = [o for o in parts if "=" not in o]
-        if len(bare) == 1:
-            owners["*"] = bare[0]
-        for finding in filter(None, entry.get("findings", "").split(",")):
-            owner = owners.get(finding) or owners.get("*") or author
-            counts = item["findings"].setdefault(finding, {}).setdefault(owner, {})
-            counts[result] = counts.get(result, 0) + 1
-    for task, item in tasks.items():
-        span = (datetime.datetime.fromisoformat(item["last"]) - datetime.datetime.fromisoformat(item["first"])).total_seconds()
-        results = ", ".join(f"{k} {v}" for k, v in item["results"].items())
-        print(f"Task {task}: 메시지 {item['count']}건, 첫 인계 {item['first']}, 최근 {item['last']}, 경과 {int(span)}초, {results}")
-        for finding, authors in item["findings"].items():
-            line = lambda c: f"수정요청 {c.get('changes-requested', 0)}회, 수정 {c.get('fixed', 0)}회"
-            mark = lambda c: " (교착 기준 도달)" if c.get("changes-requested", 0) >= 2 else ""
-            total = {r: sum(c.get(r, 0) for c in authors.values()) for r in ("changes-requested", "fixed")}
-            if len(authors) == 1:
-                print(f"  {finding}: {line(total)}{mark(total)}")
-                continue
-            print(f"  {finding}: {line(total)}")
-            for author, counts in authors.items():
-                print(f"    {author}: {line(counts)}{mark(counts)}")
-    sys.exit(0)
 elif action == "received":
     try:
         with open(os.path.join(busy_dir, "events.jsonl"), encoding="utf-8") as ledger:

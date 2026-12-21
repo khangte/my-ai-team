@@ -14,8 +14,8 @@
 | 항목 | 현재 구성 | 원본 |
 | --- | --- | --- |
 | 팀, 모델 | 두 파인(`claude`, `codex`)의 모델, effort 지정, 모델 접두사로 공급자 결정 | [team/members.conf](../../team/members.conf) |
-| Claude 플러그인, 스킬 | 플러그인 목록 전체를 프로젝트 local 범위에 설치하고, gstack은 스킬(`spec`, `plan-eng-review`, `diagram`, `qa-only`, `health`)만 프로젝트 `.claude/skills/`에 링크 | [config.claude.sh](../../team/config.claude.sh) |
-| Codex 플러그인, 스킬 | 플러그인 목록 전체를 격리 `CODEX_HOME`(`.team/codex/.codex-home`)에 설치하고, gstack은 `review` 스킬만 사용 | [config.codex.sh](../../team/config.codex.sh) |
+| Claude 플러그인, 스킬 | 플러그인 목록 전체를 프로젝트 local 범위에 설치하고, gstack은 스킬(`spec`, `plan-eng-review`, `health`)만 프로젝트 `.claude/skills/`에 링크 | [config.claude.sh](../../team/config.claude.sh) |
+| Codex 플러그인, 스킬 | 플러그인 목록 전체를 격리 `CODEX_HOME`(`.team/codex/.codex-home`)에 설치하고, gstack은 `review`, `qa-only`, `diagram` 스킬만 사용 | [config.codex.sh](../../team/config.codex.sh) |
 | Claude 번들, 컨텍스트 설정 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` 주입 | [setup-team.sh](../../setup-team.sh)의 `start_claude_in_pane` |
 | rtk | Claude의 Bash `PreToolUse`에 `rtk hook claude` 주입. Codex에는 동일 재작성 훅을 구성하지 않음 | [setup-team.sh](../../setup-team.sh) |
 | 중복 종료 신호 억제 | 보고 마커가 있으면 Stop의 미보고 신호 생략. 0번 파인(Claude)은 자기 자신에게 종료 신호를 보내지 않음 | `stop_hook_cmd_for_role` |

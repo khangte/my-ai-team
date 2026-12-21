@@ -54,19 +54,32 @@ def blocked(words):
         rest = words[1:]
         while rest and rest[0].startswith("-"):
             # -C 경로, -c 키=값처럼 값을 받는 전역 옵션은 값까지 건너뛴다.
-            rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace") else rest[1:]
+            rest = rest[2:] if rest[0] in ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env") else rest[1:]
         if rest and rest[0] in ("commit", "push"):
             return "커밋과 push는 부모(파인)만 한다"
     return None
 
 
 # 모델을 고정한 Claude 자식. 사용자가 정한 모델이라 Agent 호출의 model 인자나 CLAUDE_CODE_SUBAGENT_MODEL로 바꾸지 못한다.
-PINNED = {"frontend": "claude-sonnet-5-5"}
+# 고정값은 정의 파일(.claude/agents/<이름>.md)의 model: 줄에서 읽는다. 훅 cwd 아래를 먼저 보고 없으면 이 저장소 것을 쓴다.
+PINNED_AGENTS = ("frontend",)
 
 
-def pinned_model_violation(event):
+def pinned_model(event, name):
+    if name not in PINNED_AGENTS:
+        return None
+    for base in (event.get("cwd") or "", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")):
+        try:
+            with open(os.path.join(base, ".claude", "agents", f"{name}.md"), encoding="utf-8") as definition:
+                found = re.search(r"^model:\s*(\S+)", definition.read(), re.M)
+        except OSError:
+            continue
+        return found.group(1) if found and found.group(1) != "inherit" else None
+    return None
+
+
+def pinned_model_violation(event, pinned):
     tool_input = event.get("tool_input") or {}
-    pinned = PINNED.get(tool_input.get("subagent_type"))
     if event.get("tool_name") not in ("Agent", "Task") or not pinned:
         return None
     if tool_input.get("model") not in (None, "", pinned):
@@ -82,10 +95,11 @@ def main():
         event = json.load(sys.stdin)
     except ValueError:
         return 0
-    reason = pinned_model_violation(event)
+    subagent = (event.get("tool_input") or {}).get("subagent_type")
+    pinned = pinned_model(event, subagent)
+    reason = pinned_model_violation(event, pinned)
     if reason:
-        subagent = event["tool_input"]["subagent_type"]
-        print(f"{subagent}는 {PINNED[subagent]} 고정이다: {reason}", file=sys.stderr)
+        print(f"{subagent}는 {pinned} 고정이다: {reason}", file=sys.stderr)
         return 2
     if not event.get("agent_id"):
         return 0

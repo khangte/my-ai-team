@@ -27,15 +27,11 @@ esac
 # tmux는 세션 이름을 접두사로도 맞추므로 세션이 있으면 정확히 일치(=)만 쓴다.
 win0="${session:+=$session}:0"
 
-# 역할은 @role로 찾고 이전 세션은 제목으로 폴백한다.
+# 역할은 @role로 찾는다.
 case "$target" in
     *[!0-9.]*)
         idx="$(tmux list-panes -t "$win0" -F '#{pane_index} #{@role}' \
                 | awk -v role="$target" '$2 == role { print $1; exit}')"
-        if [ -z "$idx" ]; then
-            idx="$(tmux list-panes -t "$win0" -F '#{pane_index} #{pane_title}' \
-                    | awk -v title="${target^^}" '$2 == title { print $1; exit}')"
-        fi
         [ -n "$idx" ] || { echo "say: unknown role '$target'" >&2; exit 1; }
         target="0.$idx"
         ;;
@@ -220,18 +216,12 @@ RECEIPT_TOOL="$(dirname "${BASH_SOURCE[0]}")/../lib/team-receipt.py"
 
 log_event() {
     # 사용법: log_event <event> [키=값...] — 요청 ID별 원장(busy/events.jsonl)에 남긴다. 실패해도 전송은 계속한다.
-    # 본문은 남기지 않고 Task, Result, 지적 ID(F숫자)만 남겨 team tasks가 Task 대기 시간과 지적별 재작업을 집계한다.
-    local retry=() findings
+    # 본문은 남기지 않고 Task, Result만 남긴다.
+    local retry=()
     [ -z "${SAY_RETRY_OF:-}" ] || retry=("retry_of=$SAY_RETRY_OF")
     # Task ID에는 점이 들어갈 수 있다(ROLE.2). 문장을 끝내는 마지막 점만 뗀다.
     [[ "$msg" =~ Task:\ ([^\ ]+) ]] && retry+=("task=${BASH_REMATCH[1]%.}")
     [[ "$msg" =~ Result:\ ([a-z-]+) ]] && retry+=("result=${BASH_REMATCH[1]}")
-    findings="$(grep -oE '\bF[0-9]+\b' <<< "$msg" | sort -u | paste -sd, -)" || true
-    [ -z "$findings" ] || retry+=("findings=$findings")
-    # 0번 파인은 작성자가 파인이 아니라 자식이다. Owner: <자식> 또는 Owner: F1=<자식>,F2=<자식>을 지적별 작성자로 남긴다.
-    # 값은 다음 문장(". ")까지다. 쉼표 뒤 공백은 지운다.
-    # 필드 전체가 자식 이름 형식일 때만 남긴다. Owner: F3=src/a.py처럼 경로가 섞이면 앞부분만 잘라 남기지 않는다.
-    if [[ "$msg" =~ Owner:\ ([A-Za-z0-9_=,\ -]+)(\.\ |\.$|$) ]]; then local owner="${BASH_REMATCH[1]// /}"; [ -z "$owner" ] || retry+=("owner=$owner"); fi
     python3 -I "$RECEIPT_TOOL" event "$BUSY_DIR" "$msg_id" "$1" "from=$from_role" "to=${to_role:--}" "${retry[@]}" "${@:2}" \
         2>/dev/null || true
 }

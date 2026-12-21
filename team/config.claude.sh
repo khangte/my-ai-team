@@ -21,5 +21,4 @@ CLAUDE_PLUGINS=(
 )
 
 # gstack 스킬. 공식 설치본(~/.claude/skills/gstack)에서 프로젝트 .claude/skills/로 링크한다(git 로컬 제외).
-# 브라우저를 쓰는 스킬(qa-only, diagram)은 Chromium이 필요하다.
-CLAUDE_GSTACK_SKILLS=(spec plan-eng-review diagram qa-only health)
+CLAUDE_GSTACK_SKILLS=(spec plan-eng-review health)
