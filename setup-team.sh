@@ -269,16 +269,29 @@ stop_hook_cmd_for_role() {
     local drain_inner
     drain_inner="export PATH=$(shell_quote "${TEAM_PATH:-$PATH}"); $(say_state_exports); sleep 1; $(shell_quote "$BIN_DIR/say") --drain-one $(shell_quote "${SESSION}:0.${pane_id#*.}")"
     local drain_cmd="tmux run-shell -b $(shell_quote "$drain_inner")"
-    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다.
-    BUSY_START_CMD="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
-    # /clear·/compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
-    BUSY_CLEAR_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
+    # 훅을 만드는 시점의 서버와 파인 세대를 명령에 고정한다. 파인이 교체되면 새 훅이 새 세대로 다시 만들어진다.
+    local gens pane_gen marker
+    gens="$(tmux display-message -p -t "${SESSION}:0.${pane_id#*.}" '#{pid}:#{start_time} #{pane_pid}' 2>/dev/null || true)"
+    [[ "$gens" =~ ^[0-9]+:[0-9]+\ [0-9]+$ ]] || gens=""
+    pane_gen="${gens#* }"
+    marker="$(shell_quote "$BUSY_STATE_DIR/${state_key}")"
+    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다. 세대를 함께 남겨 say가 이전 서버나 교체 전 파인의 마커를 격리하게 한다.
+    BUSY_START_CMD="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' $(shell_quote "hook ${gens:--}") > $marker && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
+    # /clear와 /compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
+    # 교체 전 파인의 늦은 해제가 새 파인의 busy를 지우지 않도록, 다른 파인 세대가 기록한 마커는 남긴다.
+    if [ -n "$gens" ]; then
+        BUSY_CLEAR_CMD="{ read -r _ _ p 2>/dev/null < $marker; case \"\${p:--}\" in -|$pane_gen) rm -f $marker ;; esac; }"
+    else
+        BUSY_CLEAR_CMD="rm -f $marker"
+    fi
     # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
     RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
+    # 이번 턴이 받은 say 요청을 원장에 종료로 남긴다. 참고 알림(note)만 받은 턴이면 note=1이 되어 미보고 신호를 생략한다.
+    local finish_cmd="note=; python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") finish $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key") $(shell_quote "${pane_gen:--}") && note=1"
     # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
     STOP_DRAIN_CMD="$drain_cmd"
     if [ "$role" = team-lead ]; then
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
+        STOP_HOOK_CMD="$BUSY_CLEAR_CMD; $finish_cmd; ${drain_cmd}"
     else
         # 보고 마커는 턴마다 소비한다.
         # 에이전트(훅의 $PPID)에 최근(기본 600초 미만) 시작한 셸 자식이 있으면 작업 중이므로 신호를 생략한다. 완료 후 다음 턴 종료 때 다시 판정된다.
@@ -286,7 +299,7 @@ stop_hook_cmd_for_role() {
         local marker="$REPORT_STATE_DIR/${state_key}"
         # 잘못된 값이 훅 전체의 구문 오류가 되지 않도록 숫자만 받는다.
         local max_age="${STOP_CHILD_MAX_AGE:-600}"; [[ "$max_age" =~ ^[0-9]+$ ]] || max_age=600
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:team-lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
+        STOP_HOOK_CMD="$BUSY_CLEAR_CMD; $finish_cmd; if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif [ -n \"\$note\" ]; then :; elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:team-lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
     fi
 }
 
@@ -984,7 +997,8 @@ restart_role_pane() {
     tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @model_info "${SPEC_MEMBER_MODELS[0]} ${SPEC_MEMBER_REASONING_EFFORTS[0]:-effort 비어 있음}"
     state_key="$(pane_state_key "$SESSION:0.$RESTART_PANE")"
     mkdir -p -m 700 "$BUSY_STATE_DIR"
-    printf '%s\n' start > "$BUSY_STATE_DIR/$state_key"
+    # 새 셸의 서버, 파인 세대를 남긴다. 다른 세대의 start는 say가 격리한다.
+    printf 'start %s\n' "$(tmux display-message -p -t "$SESSION:0.$RESTART_PANE" '#{pid}:#{start_time} #{pane_pid}' 2>/dev/null)" > "$BUSY_STATE_DIR/$state_key"
     echo "  🔁 '$RESTART_ROLE' 파인(:0.$RESTART_PANE) 교체 — 다른 파인·세션은 유지"
 }
 if [ -n "$RESTART_ROLE" ]; then

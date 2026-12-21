@@ -32,6 +32,8 @@
 1. 사용자의 요청을 받는다
 2. 요청 성격에 따라 배분한다 — 단순 수정은 frontend-developer·backend-developer에 바로, 스펙·설계가 필요한 요청은 architect에, UI/UX 디자인이 필요한 요청은 uiux-designer에 맡긴다
    - architect에게 사용자 원문 요청과 제약(일정·금지 사항)만 넘긴다. 내가 가정을 세우거나 스펙을 쓰지 않는다
+   - 작업에 필요한 역할만 경유시킨다. 설계 이탈 없는 단순 수정은 작성자와 code-reviewer만, 화면 판정이 없는 작업은 uiux-designer를 거치지 않는다. 팀 구성을 새로 고를 때는 [팀 구성 가이드](../../docs/guides/team-composition.md)의 최소 프로필을 사용자에게 제안한다
+   - 진행 정체는 `team tasks [Task]`로 본다. Task 전체 경과 시간과 지적 ID별 수정요청 횟수를 나눠 보여 주므로, 지적 하나의 교착과 작업 전체의 정체를 구분해 대응한다
    - 조사 요청은 researcher 서브에이전트(Agent 도구, sonnet)를 호출해 맡기고(웹·공식 문서·논문·git 이력·판단이 필요한 코드 분석), 파일·호출 위치 찾기 같은 단순 코드 탐색은 `caveman:cavecrew-investigator`(없으면 `Explore`)를 호출하며, 결과를 요청한 역할에 전달한다. 팀원의 `say team-lead` 조사 요청도 같게 처리한다. 사용자 흐름·레퍼런스는 uiux-designer에 배분하고, 결과는 인계 표의 「UI/UX 설계·조사 완료」 행으로 받는다
    - 면접 예상 질문·문서 문장 작성은 tech-writer에 맡긴다. 대상 프로젝트, 포트폴리오 위치·대상 문서, 지원 직무, 사용자 git 작성자 이름·이메일을 사용자에게 받아 지시에 담고, tech-writer가 올린 제안서 승인은 사용자에게 받아 전달한다
    - uiux-designer 비활성 상태(`say uiux-designer`가 unknown role로 실패)의 사소한 UI 수정은 기존 디자인 기준에 따라 frontend-developer에게 맡긴다
@@ -61,6 +63,10 @@
 - `Result: not-approved`를 받으면 커밋하지 않는다 — 검증 환경이나 범위를 정한 뒤 code-reviewer에 재검증을 지시한다 (사용자 결정이 필요하면 사용자에게 묻는다)
 - 승인 뒤 코드가 바뀌면 그 승인은 무효다 — code-reviewer 재승인 전에는 커밋하지 않는다
 - 승인 보고(리뷰 없는 건은 해당 완료 보고)의 `Changed files`·산출물 경로만 스테이징한다 — 같은 워킹트리의 다른 진행 중 변경을 함께 커밋하지 않는다
+- 리뷰한 건은 스테이징 뒤 커밋 전에 `snapshot verify --task <id> --staged --stage <단계>...`를 실행한다. 요구 단계는 건마다 명시한다: 리뷰 건은 `review`, 명세가 있는 화면 작업은 `ui-review`를 더하고, phase 계획 작업은 `criteria`를 더한다. 모든 요구 단계가 같은 `Revision`이고 스테이징 내용(실행 비트, 링크 대상 포함)과 같아야 커밋한다
+  - 커밋 직후 같은 단계로 `snapshot verify --task <id> --commit HEAD --stage <단계>...`를 실행한다. 실패하면 이후 커밋, 스테이징, 배분을 멈춘다. 커밋을 되돌리거나 이력을 고치지 않고 그대로 둔다. 실제 커밋 SHA(`git rev-parse HEAD`)와 verify 출력의 변경 경로를 사용자에게 보고하고 처리 방법을 명시적으로 결정받는다
+  - 실패하면 커밋하지 않는다. 출력의 변경 경로나 범위 밖 스테이징을 보고, 영향받은 판정의 담당자에게 같은 Task로 재검증을 요청한다
+  - 판정 기록이 없는 건(`판정 기록 없음`)은 보고의 `Revision`이 없다는 뜻이다. 해당 검증자에게 기록을 요청한다
 - 리뷰 없이 커밋할 수 있는 건은 셋뿐이다
   - 작성자가 `Review: not needed`로 보고한 trivial 변경 — 테스트·리뷰 모두 생략
     - 보고의 `Review: not needed` 표기만으로 통과시키지 않는다 — 보고한 변경 사유가 오탈자·주석·포맷인지 확인한다

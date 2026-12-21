@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# runner <run|status> ... — 고정한 변경본에서 정해진 검사 명령을 격리 실행하고 구조화된 이벤트로 남긴다(선택 사용 파일럿). 설명은 lib/team-runner.py.
+exec python3 -I "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/team-runner.py" "$@"

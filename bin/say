@@ -7,10 +7,12 @@ set -e
 
 drain_only=false
 drain_once=false
-if [ "${1:-}" = "--drain" ] || [ "${1:-}" = "--drain-one" ]; then
-    [ $# -eq 2 ] || { echo "usage: say [--drain|--drain-one] <pane|role>" >&2; exit 1; }
+status_only=false
+if [ "${1:-}" = "--drain" ] || [ "${1:-}" = "--drain-one" ] || [ "${1:-}" = "--status" ]; then
+    [ $# -eq 2 ] || { echo "usage: say [--drain|--drain-one|--status] <pane|role>" >&2; exit 1; }
     drain_only=true
     [ "$1" = "--drain-one" ] && drain_once=true
+    [ "$1" = "--status" ] && status_only=true
     shift
 else
     [ $# -ge 2 ] || { echo "usage: say <pane|role> <message...>" >&2; exit 1; }
@@ -100,37 +102,86 @@ pane_interrupted() {
     printf '%s\n' "$1" | grep -qE 'Interrupted( by user| ·)|Conversation interrupted'
 }
 
+# 경과시간 스피너 "(12s " 또는 가운뎃점이 붙은 "(12s" 형식이다. 가운뎃점은 코드점으로 적는다.
+SPINNER_RE=$'\\([0-9]+s( |\u00b7|$)'
+
+marker_owner_stale() {
+    # 사용법: marker_owner_stale <서버 세대> <파인 세대> <수정 시각> — 다른 tmux 서버나 교체 전 파인이 남긴 마커면 원인을 출력한다.
+    # 서버가 재시작되면 session_id, pane_id가 재사용돼 같은 키에 이전 서버의 마커가 남을 수 있다.
+    local m_server="${1#-}" m_pane="${2#-}" mtime="$3"
+    if [ -n "$server_gen" ]; then
+        if [ -n "$m_server" ] && [ "$m_server" != "$server_gen" ]; then
+            echo server; return 0
+        fi
+        # 세대를 기록하지 않은 이전 형식 마커는 서버 시작 전에 만들어졌는지로 판별한다.
+        if [ -z "$m_server" ] && [ "$mtime" -lt "${server_gen#*:}" ]; then
+            echo server; return 0
+        fi
+    fi
+    if [ -n "$m_pane" ] && [ -n "$pane_gen" ] && [ "$m_pane" != "$pane_gen" ]; then
+        echo pane; return 0
+    fi
+    return 1
+}
+
+quarantine_marker() {
+    # 사용법: quarantine_marker <원인> — 소유권이 없는 마커를 지우지 않고 격리해 사후 확인할 수 있게 한다.
+    mkdir -p -m 700 "$BUSY_DIR/stale"
+    mv -f "$BUSY_DIR/${state_key}" "$BUSY_DIR/stale/${state_key}.$(date +%s).$1" 2>/dev/null || rm -f "$BUSY_DIR/${state_key}"
+}
+
 is_busy() {
-    # busy 마커를 우선하고 스피너·유예 시간으로 남은 마커를 회수한다.
-    local marker="$BUSY_DIR/${state_key}" age screen state
+    # busy 마커를 우선하고 스피너, 유예 시간으로 남은 마커를 회수한다. busy면 busy_reason에 원인을 남긴다.
+    local marker="$BUSY_DIR/${state_key}" age mtime screen line state m_server m_pane stale
+    busy_reason=""
     if [ -f "$marker" ]; then
         # 확인과 읽기 사이에 Stop 훅이 지울 수 있으므로 한 번만 읽고, 사라졌으면 idle로 본다.
-        state="$(cat "$marker" 2>/dev/null)" || return 1
-        age=$(( $(date +%s) - $(stat -c %Y "$marker" 2>/dev/null || stat -f %m "$marker" 2>/dev/null || echo 0) ))
+        line="$(cat "$marker" 2>/dev/null)" || return 1
+        read -r state m_server m_pane <<< "$line" || true
+        mtime="$(stat -c %Y "$marker" 2>/dev/null || stat -f %m "$marker" 2>/dev/null || echo 0)"
+        age=$(( $(date +%s) - mtime ))
+        # 다른 서버나 파인 세대의 마커는 경과 시간과 무관하게 현재 파인의 busy 근거가 아니다. 격리한 뒤 마커 없는 파인으로 판정한다.
+        if stale="$(marker_owner_stale "$m_server" "$m_pane" "$mtime")"; then
+            quarantine_marker "$stale"
+            unmarked_busy
+            return
+        fi
         # 경과시간 스피너는 Claude·Codex 공통의 실제 작업 신호다.
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15)"
-        printf '%s\n' "$screen" | grep -qE '\([0-9]+s( |·|$)' && return 0
+        if printf '%s\n' "$screen" | grep -qE "$SPINNER_RE"; then
+            busy_reason=spinner; return 0
+        fi
         if pane_interrupted "$screen"; then
             rm -f "$marker"
             return 1
         fi
-        # 시작 훅으로 확인한 턴은 스피너가 사라져도 계속 작업 중으로 본다.
-        if [ "$state" = hook ] || [ "$age" -lt "$STARTUP_GRACE" ]; then
-            return 0
+        # 시작 훅으로 확인한 턴은 스피너가 사라져도 계속 작업 중으로 본다. 경과 시간만으로 풀지 않는다.
+        if [ "$state" = hook ]; then
+            busy_reason=hook; return 0
+        fi
+        if [ "$age" -lt "$STARTUP_GRACE" ]; then
+            busy_reason="${state:-say}-grace"; return 0
         fi
         # 역할 재기동 표시(start)는 기동이 끝난(ready) 파인에서만 유예로 풀린다. 기동 중·실패 파인의 셸에 입력되지 않게 한다.
         if [ "$state" = start ] &&
             [ "$(tmux display-message -p -t "$pane" '#{@team_start_state}' 2>/dev/null)" != ready ]; then
-            return 0
+            busy_reason=start-not-ready; return 0
         fi
         rm -f "$marker"
         return 1
     fi
-    if [ -d "$BUSY_DIR" ]; then
-        return 1
+    unmarked_busy
+}
+
+unmarked_busy() {
+    # 마커가 없어도 기동 중이거나 기동에 실패한 관리 파인의 셸, 시작 훅이 빠진 채 스피너가 도는 턴에는 보내지 않는다.
+    case "$(tmux display-message -p -t "$pane" '#{@team_start_state}' 2>/dev/null)" in
+        starting|failed) busy_reason=start-not-ready; return 0 ;;
+    esac
+    if tmux capture-pane -t "$pane" -p 2>/dev/null | grep -v '^[[:space:]]*$' | tail -15 | grep -qE "$SPINNER_RE"; then
+        busy_reason=spinner; return 0
     fi
-    # 상태 디렉터리가 아직 없으면(설치 전 수동 실행) 화면 스피너로만 판정한다.
-    tmux capture-pane -t "$pane" -p 2>/dev/null | tail -5 | grep -qE '\([0-9]+s( |·|$)'
+    return 1
 }
 
 # 파인 내부와 훅 호출이 같은 대상을 동일한 키로 참조하도록 한 번만 해석한다.
@@ -145,6 +196,11 @@ if [[ ! "$resolved_state" =~ ^\$[0-9]+:%[0-9]+$ ]]; then
     resolved_state="${resolved_pane:-$pane}"
 fi
 state_key="${resolved_state//[^0-9A-Za-z]/_}"
+# busy 마커 소유권 대조용 세대. 서버는 pid와 시작 시각, 파인은 pane_pid다. 읽지 못하면 대조를 건너뛴다.
+server_gen="$(tmux display-message -p -t "$pane" '#{pid}:#{start_time}' 2>/dev/null || true)"
+[[ "$server_gen" =~ ^[0-9]+:[0-9]+$ ]] || server_gen=""
+pane_gen="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"
+[[ "$pane_gen" =~ ^[0-9]+$ ]] || pane_gen=""
 
 # 대상·발신 역할과 대상 프로젝트는 한 번만 읽는다. 큐 줄 대조·실패 기록·계측이 같은 값을 쓴다.
 to_role="$(tmux display-message -p -t "$pane" '#{@role}' 2>/dev/null || true)"
@@ -164,40 +220,70 @@ QUEUE_DELAY_SECONDS=1800
 
 RECEIPT_TOOL="$(dirname "${BASH_SOURCE[0]}")/../lib/team-receipt.py"
 
+log_event() {
+    # 사용법: log_event <event> [키=값...] — 요청 ID별 원장(busy/events.jsonl)에 남긴다. 실패해도 전송은 계속한다.
+    # 본문은 남기지 않고 Task, Result, 지적 ID(F숫자)만 남겨 team tasks가 Task 대기 시간과 지적별 재작업을 집계한다.
+    local retry=() findings
+    [ -z "${SAY_RETRY_OF:-}" ] || retry=("retry_of=$SAY_RETRY_OF")
+    # Task ID에는 점이 들어갈 수 있다(ROLE.2). 문장을 끝내는 마지막 점만 뗀다.
+    [[ "$msg" =~ Task:\ ([^\ ]+) ]] && retry+=("task=${BASH_REMATCH[1]%.}")
+    [[ "$msg" =~ Result:\ ([a-z-]+) ]] && retry+=("result=${BASH_REMATCH[1]}")
+    findings="$(grep -oE '\bF[0-9]+\b' <<< "$msg" | sort -u | paste -sd, -)" || true
+    [ -z "$findings" ] || retry+=("findings=$findings")
+    python3 -I "$RECEIPT_TOOL" event "$BUSY_DIR" "$msg_id" "$1" "from=$from_role" "to=${to_role:--}" "${retry[@]}" "${@:2}" \
+        2>/dev/null || true
+}
+
+message_kind() {
+    # 참고 알림만으로 끝난 턴은 Stop 훅이 미보고 신호를 보내지 않도록 종류를 제출 기록에 남긴다.
+    if [[ "$msg" =~ Result:\ note([^a-z-]|$) ]]; then echo note; else echo -; fi
+}
+
+undo_submit() {
+    # busy 표시와 이 요청의 제출 기록만 되돌린다. 다른 요청의 미확인 기록은 남긴다.
+    rm -f "$BUSY_DIR/${state_key}"
+    python3 -I "$RECEIPT_TOOL" unsubmit "$BUSY_DIR" "$state_key" "$msg_id" 2>/dev/null || true
+}
+
 submit_message() {
     # 입력 제출을 검증하고 busy를 직접 표시한다. 턴 시작 훅이 돌기 전 다른 발신자의 끼어들기를 막는다.
-    # 반환: 0 제출 추정, 1 전송 오류, 2 입력창 잔류.
-    mkdir -p -m 700 "$BUSY_DIR" && touch "$BUSY_DIR/${state_key}"
+    # 반환: 0 제출 추정, 1 전송 오류, 2 입력창 잔류, 3 본문 입력 뒤 파인 교체(Enter를 보내지 않음).
+    # 마커에 서버, 파인 세대를 남겨 서버 재시작이나 파인 교체 뒤 남은 마커가 새 파인을 막지 않게 한다.
+    mkdir -p -m 700 "$BUSY_DIR" && printf 'say %s %s\n' "${server_gen:--}" "${pane_gen:--}" > "$BUSY_DIR/${state_key}"
     # 수신 확인 훅이 Enter 직후 먼저 돌 수 있으므로 제출 기록은 send-keys 전에 쓴다. 세대는 파인 교체 판별용 pane_pid다.
-    local gen
-    gen="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"
     printf '%s' "$msg" | python3 -I "$RECEIPT_TOOL" submit "$BUSY_DIR" "$state_key" "$msg_id" "$from_role" \
-        "${to_role:--}" "${gen:--}" 2>/dev/null || true
+        "${to_role:--}" "${pane_gen:--}" "$(message_kind)" 2>/dev/null || true
     # -l: 메시지를 리터럴로 보내 "Enter" 같은 단어가 키 이름으로 해석되지 않게 한다.
     if ! tmux send-keys -t "$pane" -l -- "$msg"; then
-        rm -f "$BUSY_DIR/${state_key}" "$BUSY_DIR/${state_key}.pending"
+        undo_submit
         return 1
     fi
     # TUI가 첫 Enter를 무시할 수 있어 간격을 두고 반복한다. 제출 후 빈 Enter는 무해하다.
     local enter_attempt
     for enter_attempt in 1 2 3; do
         sleep 0.3
+        # 본문과 Enter 사이에 파인이 교체되면 새 셸에 입력을 확정하지 않고 요청을 큐에 남긴다.
+        if [ -n "$pane_gen" ] && [ "$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null)" != "$pane_gen" ]; then
+            echo "say: WARNING - '$pane'이 전송 중 교체돼 요청 $msg_id를 큐에 남깁니다" >&2
+            undo_submit
+            return 3
+        fi
         tmux send-keys -t "$pane" Enter || true
     done
 
     # 긴 메시지는 입력창에서 줄바꿈되므로 앞부분으로 잔류 여부를 검사한다.
     sleep 0.2
     local probe="${msg:0:40}"
-    # 짧은 문자열은 안내 문구와 쉽게 겹쳐 전달 여부를 판별할 수 없다.
-    [ "${#probe}" -ge 8 ] || return 0
-    if tmux capture-pane -t "$pane" -p \
+    # 짧은 문자열은 안내 문구와 쉽게 겹쳐 전달 여부를 판별할 수 없어 잔류 검사를 건너뛴다.
+    if [ "${#probe}" -ge 8 ] && tmux capture-pane -t "$pane" -p \
         | grep -E '^[[:space:]]*[›>]' | tail -n 1 | grep -qF -- "$probe"; then
         echo "say: WARNING - '$pane'에 메시지가 전달되지 않고 입력창에 남아있는 것으로 보입니다: $probe..." >&2
         # 재시도가 같은 글을 덧붙이지 않도록 입력창을 비우고 busy를 되돌린다.
         tmux send-keys -t "$pane" C-u || true
-        rm -f "$BUSY_DIR/${state_key}" "$BUSY_DIR/${state_key}.pending"
+        undo_submit
         return 2
     fi
+    log_event submitted
     return 0
 }
 
@@ -264,12 +350,53 @@ queue_unlock() {
 }
 
 pane_available() {
-    # 확인된 파인이 종료 또는 교체됐으면 논리 주소에 남은 큐를 보존한다.
+    # 확인된 파인이 종료 또는 교체됐으면 논리 주소에 남은 큐를 보존한다. 파인 세대는 respawn으로 바뀔 수 있어 매번 다시 읽는다.
+    pane_gen="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"
+    [[ "$pane_gen" =~ ^[0-9]+$ ]] || pane_gen=""
     if [[ "$resolved_state" =~ ^\$[0-9]+:%[0-9]+$ ]]; then
         [ "$(tmux display-message -p -t "$pane" '#{session_id}:#{pane_id}' 2>/dev/null)" = "$resolved_state" ] &&
             [ "$(tmux display-message -p -t "$pane" '#{pane_dead}' 2>/dev/null)" != 1 ]
     fi
 }
+
+QUEUE_LINE_RE=$'^([0-9a-f]{16})\t([^\t]*)\t([^\t]*)\t(([0-9]{9,})\t)?(.*)$'
+
+format_epoch() { date -d "@$1" '+%m-%d %H:%M:%S' 2>/dev/null || date -r "$1" '+%m-%d %H:%M:%S'; }
+
+show_queue_status() {
+    # 대기 건수, 대기 원인과 경과 시간, 가장 오래된 요청의 ID와 적재 시각을 한 줄로 출력한다. 상태를 바꾸지 않는다.
+    local count=0 head="" reason since oldest="" now
+    now="$(date +%s)"
+    if [ -s "$queue_file" ]; then
+        count="$(grep -c '' "$queue_file" 2>/dev/null)" || count=0
+        head="$(head -n 1 "$queue_file" 2>/dev/null)" || head=""
+    fi
+    printf '대기 %d건' "$count"
+    [ "$count" -gt 0 ] || { printf '\n'; return 0; }
+    if [[ "$head" =~ $QUEUE_LINE_RE ]]; then
+        oldest="${BASH_REMATCH[1]}"
+        if [ -n "${BASH_REMATCH[5]}" ]; then
+            oldest+=" $(format_epoch "${BASH_REMATCH[5]}") 적재, $((now - BASH_REMATCH[5]))초 전"
+        else
+            oldest+=" 적재 시각 미기록"
+        fi
+    fi
+    if read -r reason since 2>/dev/null < "$queue_file.wait" && [[ "$since" =~ ^[0-9]+$ ]]; then
+        printf ', 원인 %s %d초째' "$reason" "$((now - since))"
+    elif [ -d "$lock_file" ] && ! watcher_lock_is_orphaned; then
+        printf ', 전송 중'
+    else
+        # watcher 없이 남은 큐는 Stop 훅 drain을 기다린다. 훅이 없으면 직접 흘려야 한다.
+        printf ', watcher 없음(say --drain %s)' "$queue_key"
+    fi
+    [ ! -f "$queue_file.delayed" ] || printf ', 전송 지연'
+    printf ', 가장 오래된 %s\n' "${oldest:-형식 오류 줄}"
+}
+
+if [ "$status_only" = true ]; then
+    show_queue_status
+    exit 0
+fi
 
 target_busy=false receiver_state=unknown
 if ! pane_available; then
@@ -292,9 +419,18 @@ if [ "$drain_only" = false ] && { [ -n "${SAY_NOWAIT:-}" ] || [ "$target_busy" =
             ( set -C; : > "$BUSY_DIR/${state_key}" ) 2>/dev/null || target_busy=true
         fi
         if [ "$target_busy" = false ]; then
-            submit_message || exit 1
-            record_marker
-            exit 0
+            submit_rc=0
+            submit_message || submit_rc=$?
+            if [ "$submit_rc" -eq 0 ]; then
+                record_marker
+                exit 0
+            fi
+            if [ "$submit_rc" -ne 3 ]; then
+                # 즉시 전송 실패는 발신자가 종료 코드로 알지만 원장에도 남겨 요청 ID별 이력을 잇는다.
+                log_event failed "reason=$([ "$submit_rc" -eq 2 ] && echo input_left || echo send_error)"
+                exit 1
+            fi
+            target_busy=true
         fi
     fi
 fi
@@ -302,9 +438,10 @@ fi
 mkdir -p -m 700 "$QUEUE_DIR"
 if [ "$drain_only" = false ]; then
     queue_lock
-    # 줄 형식: id<TAB>역할<TAB>프로젝트<TAB>본문. 본문의 탭은 위에서 공백으로 바꿨다.
-    printf '%s\t%s\t%s\t%s\n' "$msg_id" "$to_role" "$to_project" "$msg" >> "$queue_file"
+    # 줄 형식: id<TAB>역할<TAB>프로젝트<TAB>적재 epoch<TAB>본문. 본문의 탭은 위에서 공백으로 바꿨다. 이전 형식 줄에는 epoch 칸이 없다.
+    printf '%s\t%s\t%s\t%s\t%s\n' "$msg_id" "$to_role" "$to_project" "$(date +%s)" "$msg" >> "$queue_file"
     queue_unlock
+    log_event queued
     record_marker
     if [ "$target_busy" = true ]; then
         echo "say: '$pane'이 작업 중 — 큐에 넣고 유휴가 되면 전송합니다(대기 $(grep -c '' "$queue_file")건, id $msg_id)." >&2
@@ -324,16 +461,16 @@ record_failure() {
     local failure_id task=-
     failure_id="$(python3 "$(dirname "${BASH_SOURCE[0]}")/../lib/team-failures.py" record "$QUEUE_DIR/failures.jsonl" \
         "$project" "${resolved_pane%%:*}" "$role" "$msg" "$msg_id" "$1" "$2")" || return 0
+    log_event failed "reason=$1" "failure=$failure_id"
     # team-lead가 모르는 사이 인계가 사라지지 않도록 알린다. team-lead 자신에게 갈 메시지면 알릴 곳이 없다.
     [ "$role" != team-lead ] || return 0
     [[ "$msg" =~ Task:\ ([^\ .]+) ]] && task="${BASH_REMATCH[1]}"
     # TMUX_PANE을 지워 발신 파인 보고 마커를 남기지 않고, 재제출 ID(SAY_MESSAGE_ID)를 알림에 물려주지 않는다.
-    env -u TMUX_PANE -u SAY_MESSAGE_ID "$0" "${resolved_pane%%:*}:team-lead" \
+    env -u TMUX_PANE -u SAY_MESSAGE_ID -u SAY_RETRY_OF "$0" "${resolved_pane%%:*}:team-lead" \
         "[say] Task: $task. Result: note. Delivery failed to $role. Failure: $failure_id. Check: team failures" \
         > /dev/null 2>&1 || true
 }
 
-QUEUE_LINE_RE=$'^([0-9a-f]{16})\t([^\t]*)\t([^\t]*)\t(.*)$'
 line_role="" line_project=""
 
 release_watcher() {
@@ -354,7 +491,7 @@ process_queue() {
             # 큐가 비면 대상 턴 종료를 기다리지 않고 watcher를 정리한다.
             queue_lock
             if [ ! -s "$queue_file" ]; then
-                rm -f "$queue_file"
+                rm -f "$queue_file" "$queue_file.wait"
                 release_watcher
                 trap - EXIT
                 queue_unlock
@@ -362,21 +499,28 @@ process_queue() {
             fi
             queue_unlock
 
-            local wait_started=$SECONDS
-            while pane_available && is_busy; do
+            # 대기 원인과 시작 시각을 남겨 team status, say --status가 정체를 진단하게 한다.
+            local wait_started=$SECONDS wait_since
+            wait_since="$(date +%s)"
+            while true; do
+                if ! pane_available; then
+                    # 파인이 종료, 교체되면 큐를 논리 주소에 보존하고 watcher만 끝낸다.
+                    [ "$drain_once" = true ] || printf 'pane-unavailable %s\n' "$wait_since" > "$queue_file.wait"
+                    return 0
+                fi
+                is_busy || break
                 [ "$drain_once" = false ] || return 0
+                printf '%s %s\n' "${busy_reason:-busy}" "$wait_since" > "$queue_file.wait"
                 if [ "$((SECONDS - wait_started))" -ge "$QUEUE_DELAY_SECONDS" ]; then
                     : > "$queue_file.delayed"
                 fi
                 sleep 3
             done
-            rm -f "$queue_file.delayed"
-
-            pane_available || return 0
+            rm -f "$queue_file.delayed" "$queue_file.wait"
 
             queue_lock
             if [ ! -s "$queue_file" ]; then
-                rm -f "$queue_file"
+                rm -f "$queue_file" "$queue_file.wait"
                 release_watcher
                 trap - EXIT
                 queue_unlock
@@ -387,13 +531,15 @@ process_queue() {
             line="$(head -n 1 "$queue_file")"
             queue_unlock
             if [[ "$line" =~ $QUEUE_LINE_RE ]]; then
-                msg_id="${BASH_REMATCH[1]}" line_role="${BASH_REMATCH[2]}" line_project="${BASH_REMATCH[3]}" msg="${BASH_REMATCH[4]}"
+                msg_id="${BASH_REMATCH[1]}" line_role="${BASH_REMATCH[2]}" line_project="${BASH_REMATCH[3]}" msg="${BASH_REMATCH[6]}"
             else
                 # 형식이 맞지 않는 줄은 보내지 않고 실패 기록으로 옮긴다.
                 msg="$line" msg_id="$(new_message_id)" line_role="" line_project="" mismatch=malformed_line
                 printf '%s say: malformed queue line message=%s\n' "$(date -Is)" "$line" >> "$QUEUE_DIR/dropped.log"
             fi
-            # 적재 뒤 파인의 역할·프로젝트가 바뀌었으면 엉뚱한 수신자에게 보내지 않는다.
+            # 적재 뒤 파인의 역할, 프로젝트가 바뀌었으면 엉뚱한 수신자에게 보내지 않는다. watcher가 오래 기다렸을 수 있어 다시 읽는다.
+            to_role="$(tmux display-message -p -t "$pane" '#{@role}' 2>/dev/null || true)"
+            to_project="$(tmux display-message -p -t "$pane" '#{@project}' 2>/dev/null || true)"
             # 맨 앞에 보류하면 뒤 메시지까지 막히므로 실패 기록으로 옮기고 다음 줄로 넘어간다.
             if [ -n "$line_role" ] && [ "$line_role" != "$to_role" ]; then
                 mismatch=role_changed
@@ -406,7 +552,15 @@ process_queue() {
                 echo "say: WARNING - '$pane' 큐 항목 $msg_id의 대상(${line_role} ${line_project})이 바뀌어 보내지 않고 실패로 기록했습니다" >&2
             elif [ "$delivery_attempts" -lt "$max_delivery_attempts" ]; then
                 delivery_attempts=$((delivery_attempts + 1))
-                if ! submit_message; then
+                submit_rc=0
+                submit_message || submit_rc=$?
+                if [ "$submit_rc" -eq 3 ]; then
+                    # 교체된 파인은 기동이 끝날 때까지 busy다. 시도 횟수에 넣지 않고 다시 기다린다.
+                    delivery_attempts=$((delivery_attempts - 1))
+                    [ "$drain_once" = false ] || return 0
+                    continue
+                fi
+                if [ "$submit_rc" -ne 0 ]; then
                     if [ "$delivery_attempts" -lt "$max_delivery_attempts" ]; then
                         # 원문과 횟수를 유지한 채 다음 루프에서 다시 시도한다.
                         sleep 1

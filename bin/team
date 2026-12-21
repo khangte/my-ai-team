@@ -4,12 +4,13 @@ set -eo pipefail
 usage() {
     echo '사용법: team doctor [프로젝트_경로] | team status [--watch] [프로젝트_경로]'
     echo '        team failures [프로젝트_경로] | team retry <실패_ID> [프로젝트_경로]'
+    echo '        team tasks [Task_ID] [프로젝트_경로]'
     echo '        team restart-role <역할> [claude-*|gpt-* 모델] [프로젝트_경로]'
 }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    doctor|status|failures|retry|restart-role) action="$1"; shift ;;
+    doctor|status|failures|retry|restart-role|tasks) action="$1"; shift ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -25,6 +26,11 @@ if [ "$action" = restart-role ]; then
     shift
     # 모델은 공급자 접두사로 경로와 구분한다.
     case "${1:-}" in claude-*|gpt-*) restart_model="$1"; shift ;; esac
+fi
+
+task_filter=-
+if [ "$action" = tasks ] && [ -n "${1:-}" ] && [ ! -d "$1" ]; then
+    task_filter="$1"; shift
 fi
 
 watch=false
@@ -121,7 +127,7 @@ receipt_status() {
     local base="$1" pane_pid="$2" supported="$3" id gen epoch
     if [ -z "$supported" ]; then
         printf ' · 수신 확인 미지원(재기동 후 표시)'
-    elif read -r id _ _ gen _ epoch 2>/dev/null < "$base.pending"; then
+    elif read -r id _ _ gen _ epoch _ 2>/dev/null < <(tail -n 1 "$base.pending" 2>/dev/null); then
         if [ "$gen" != "$pane_pid" ]; then
             printf ' · 최근 %s 수신 미확인(파인 교체)' "$id"
         elif [ "$(( $(date +%s) - epoch ))" -lt "$RECEIPT_GRACE" ]; then
@@ -162,17 +168,14 @@ show_status() {
                     *) state='준비 여부 미확인' ;;
                 esac
             fi
-            queue="$queue_dir/${key//[^0-9A-Za-z]/_}"
             hook='시작 훅 미확인'
             [ ! -f "$busy_dir/${busy_key//[^0-9A-Za-z]/_}.submit-observed" ] || hook='시작 훅 관측됨'
-            count=0
-            # 큐 파일은 전달 중 삭제될 수 있다.
-            if [ -f "$queue" ]; then
-                count="$(wc -l 2>/dev/null < "$queue")" || count=0
-            fi
-            delay=""
-            if [ "$count" -gt 0 ] && [ -f "$queue.delayed" ]; then
-                delay=' (전송 지연)'
+            # 대기 건수와 정체 원인, 가장 오래된 요청은 say가 큐를 읽는 방식 그대로 진단한다.
+            queue="$(SAY_QUEUE_DIR="$queue_dir" SAY_BUSY_DIR="$busy_dir" SAY_REPORT_DIR="$report_dir" \
+                "$SCRIPT_DIR/bin/say" --status "$key" 2>/dev/null)" || queue=''
+            count=0 delay=", 대기 확인 실패"
+            if [[ "$queue" =~ ^대기\ ([0-9]+)건(.*)$ ]]; then
+                count="${BASH_REMATCH[1]}" delay="${BASH_REMATCH[2]}"
             fi
             printf '%s · %s · %s · 대기 %d건%s%s · %s\n' "$role" "$model" "$state" "$count" "$delay" \
                 "$(receipt_status "$busy_dir/${busy_key//[^0-9A-Za-z]/_}" "$pane_pid" "$receipt_flag")" "$hook"
@@ -218,6 +221,12 @@ if [ "$action" = doctor ]; then
 fi
 
 command -v tmux >/dev/null || { echo 'tmux를 설치하거나 PATH를 확인하세요.' >&2; exit 1; }
+if [ "$action" = tasks ]; then
+    # 원장의 인계로 Task 전체 대기 시간과 지적 ID별 재작업을 따로 드러낸다.
+    load_session || exit 1
+    python3 -I "$SCRIPT_DIR/lib/team-receipt.py" tasks "$busy_dir" "$task_filter"
+    exit
+fi
 if [ "$action" = failures ] || [ "$action" = retry ]; then
     load_session
     if [ "$action" = failures ]; then
@@ -226,7 +235,14 @@ if [ "$action" = failures ] || [ "$action" = retry ]; then
     fi
     entry="$(failure_journal get "$failure_id")"
     role="${entry%%$'\n'*}"
+    entry="${entry#*$'\n'}"
+    original_id="${entry%%$'\n'*}"
     message="${entry#*$'\n'}"
+    # 원래 요청이 이미 수신됐으면 재제출은 같은 작업을 두 번 실행시킨다.
+    if [ "$original_id" != - ] && python3 -I "$SCRIPT_DIR/lib/team-receipt.py" received "$busy_dir" "$original_id"; then
+        echo "원래 요청 $original_id는 이미 수신됐습니다. 중복 실행을 막기 위해 재제출하지 않습니다. 대상 파인 화면을 확인하세요." >&2
+        exit 1
+    fi
     panes="$(tmux list-panes -t "$target:0" -F '#{pane_index}|#{@role}|#{pane_dead}')"
     pane_index=""
     while IFS='|' read -r index pane_role dead; do
@@ -253,7 +269,7 @@ if [ "$action" = failures ] || [ "$action" = retry ]; then
         exit "$claim_rc"
     fi
     say_rc=0
-    SAY_MESSAGE_ID="$new_id" "$SCRIPT_DIR/bin/say" "$SESSION:0.$pane_index" "$message" || say_rc=$?
+    SAY_RETRY_OF="${original_id#-}" SAY_MESSAGE_ID="$new_id" "$SCRIPT_DIR/bin/say" "$SESSION:0.$pane_index" "$message" || say_rc=$?
     if [ "$say_rc" -ne 0 ]; then
         failure_journal unclaim "$failure_id"
         exit "$say_rc"

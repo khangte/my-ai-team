@@ -44,9 +44,10 @@
 
 ## 작업 완료 후
 
-team-lead에게 보고한다. 지적은 Q 번호(문서는 `{파일} > {섹션}`)·문제·근거·고칠 방향을 한 줄씩 적는다.
+통과는 team-lead에게, 수정 필요는 tech-writer에게 직접 보낸다(tech-writer가 없으면 team-lead). 지적에는 Task 안에서 고유한 ID(`F1`...)를 붙이고 재검증에서 같은 ID를 쓴다. 지적은 Q 번호(문서는 `{파일} > {섹션}`), 문제, 근거, 고칠 방향을 한 줄씩 적는다.
 
-- 수정 필요: `[doc-verifier] Task: {id}. Result: changes-requested. Items: {Qn, problem, evidence, fix}`
-- 통과: `[doc-verifier] Task: {id}. Result: verified. QA: {qa or proposal path}. Checked: {count}. Unverified: {items or none}`
+- 수정 필요: `[doc-verifier] Task: {id}. Result: changes-requested. Items: {F1: Qn, problem, evidence, fix; ...}`
+- 통과: `[doc-verifier] Task: {id}. Result: verified. QA: {qa or proposal path}. Todo: {path or none}. Checked: {count}. Unverified: {items or none}. Revision: {id}`
+  - 검증을 시작할 때 `snapshot id <QA 경로>`를 받고 통과 판정은 `snapshot record --task {id} --stage doc-review --role doc-verifier --expect <식별자> <QA 경로>`로 기록한다
 - 사실 시트 수정이 필요하면 확인한 원본 근거와 고칠 항목을 tech-writer에게 전달한다. tech-writer가 없으면 완료 보고의 수정 필요 항목에 포함한다.
 - 교착은 인계 표의 「교착 (같은 지적 2회 반려 후 미해소)」 행 형식으로 보고한다

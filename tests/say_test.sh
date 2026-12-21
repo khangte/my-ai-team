@@ -21,7 +21,9 @@ case "$1" in
             '#{pane_dead}') printf '%s\n' "${FAKE_PANE_DEAD:-0}" ;;
             '#{@project}') printf '%s\n' "${FAKE_PROJECT:-}" ;;
             '#{@role}') printf '%s\n' "${FAKE_ROLE:-}" ;;
-            '#{pane_pid}') printf '%s\n' "${FAKE_PANE_PID:-4242}" ;;
+            '#{pane_pid}') if [ -n "${FAKE_PANE_PID_FILE:-}" ]; then cat "$FAKE_PANE_PID_FILE"; else printf '%s\n' "${FAKE_PANE_PID:-4242}"; fi ;;
+            '#{pid}:#{start_time}') printf '%s\n' "${FAKE_SERVER_GEN:-}" ;;
+            '#{@team_start_state}') printf '%s\n' "${FAKE_START_STATE:-}" ;;
             '#{@team_handoff}') printf '%s\n' "${FAKE_HANDOFF:-}" ;;
         esac
         ;;
@@ -45,6 +47,8 @@ case "$1" in
         ;;
     send-keys)
         printf '%s\n' "$*" >> "$FAKE_TMUX_LOG"
+        # 본문 입력 직후 파인이 respawn된 상황을 흉내 낸다.
+        if [ -n "${FAKE_RESPAWN_ON_LITERAL:-}" ] && [[ " $* " == *' -l '* ]]; then printf '%s\n' "$FAKE_RESPAWN_ON_LITERAL" > "$FAKE_PANE_PID_FILE"; fi
         if [ "${*: -1}" = "Enter" ] && [ -n "${FAKE_ENTER_COUNT_FILE:-}" ]; then
             enter_count="$(cat "$FAKE_ENTER_COUNT_FILE" 2>/dev/null || printf '0')"
             printf '%s\n' "$((enter_count + 1))" > "$FAKE_ENTER_COUNT_FILE"
@@ -367,12 +371,12 @@ if FAKE_CAPTURE_SCREEN='> sticky receipt message' SAY_NOWAIT=1 FAKE_TMUX_STATE='
     "$repo_dir/bin/say" demo:0.1 'sticky receipt message' 2>/dev/null; then echo '② 잔류가 성공으로 처리됨'; exit 1; fi
 test ! -e "$SAY_BUSY_DIR/_7__51.pending" || { echo '② 잔류 뒤 .pending이 남음'; exit 1; }
 
-# ④ 큐에 넣는 줄은 id·역할·프로젝트·본문 4칸이다. 살아 있는 owner 락으로 watcher 기동을 막는다.
+# ④ 큐에 넣는 줄은 id, 역할, 프로젝트, 적재 epoch, 본문 5칸이다. 살아 있는 owner 락으로 watcher 기동을 막는다.
 mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
 printf '%s\n' hook > "$SAY_BUSY_DIR/_7__52"
 FAKE_ROLE=code-reviewer FAKE_PROJECT=/p SAY_MESSAGE_ID=00000000000000a4 FAKE_TMUX_STATE='$7:%52' \
     "$repo_dir/bin/say" demo:0.1 'queued four field' 2> "$test_dir/enq.err"
-[ "$(cat "$q")" = $'00000000000000a4\tcode-reviewer\t/p\tqueued four field' ] || { echo "④ 큐 줄 형식 불일치: $(cat -A "$q")"; exit 1; }
+[[ "$(cat "$q")" =~ ^00000000000000a4$'\t'code-reviewer$'\t'/p$'\t'[0-9]{10}$'\t'queued\ four\ field$ ]] || { echo "④ 큐 줄 형식 불일치: $(cat -A "$q")"; exit 1; }
 grep -q 00000000000000a4 "$test_dir/enq.err" || { echo '④ 안내문에 id 없음'; exit 1; }
 rm -rf "$q" "$q.lock"
 
@@ -455,3 +459,114 @@ FAKE_ROLE_PANES='0 team-lead' FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_T
 [ "$(notice_count)" = 0 ] || { echo '⑦ 대상 team-lead 실패에 알림이 감'; exit 1; }
 
 echo 'say handoff tests passed'
+
+# ── 전송 세대와 정체 진단 ────────────────────────────────────
+# 서버 시작 시각 이후의 마커만 현재 서버 소유다. 가짜 서버는 100초 전에 시작했다.
+export FAKE_SERVER_GEN="900:$(( $(date +%s) - 100 ))"
+q="$SAY_QUEUE_DIR/demo_0_1"
+rm -rf "$SAY_BUSY_DIR" "$q" "$q".*; mkdir -p "$SAY_BUSY_DIR"; : > "$FAKE_TMUX_LOG"
+
+# ⑧ 서버 재시작 전(4시간 전)의 세대 없는 start 마커는 격리하고 바로 보낸다.
+printf '%s\n' start > "$SAY_BUSY_DIR/_7__80"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__80"
+FAKE_TMUX_STATE='$7:%80' "$repo_dir/bin/say" demo:0.1 'old server start marker' 2>/dev/null
+grep -q 'old server start marker' "$FAKE_TMUX_LOG" || { echo '⑧ 이전 서버 start 마커가 전송을 막음'; exit 1; }
+ls "$SAY_BUSY_DIR"/stale/_7__80.*.server >/dev/null 2>&1 || { echo '⑧ 이전 서버 마커가 격리되지 않음'; exit 1; }
+
+# ⑨ 다른 서버 세대가 기록된 hook 마커도 격리한다(서버 ID 재사용).
+printf 'hook 1:1 4242\n' > "$SAY_BUSY_DIR/_7__81"
+FAKE_TMUX_STATE='$7:%81' "$repo_dir/bin/say" demo:0.1 'reused server id marker' 2>/dev/null
+grep -q 'reused server id marker' "$FAKE_TMUX_LOG" || { echo '⑨ 다른 서버 세대 hook이 전송을 막음'; exit 1; }
+
+# ⑩ 현재 세대의 hook은 오래돼도 스피너 없이 busy다(실행 중인 턴). 큐에 남고 키 전송이 없다.
+printf 'hook %s 4242\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__82"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__82"
+mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+FAKE_TMUX_STATE='$7:%82' SAY_MESSAGE_ID=00000000000000c1 "$repo_dir/bin/say" demo:0.1 'running turn message' 2>/dev/null
+if grep -q 'running turn message' "$FAKE_TMUX_LOG"; then echo '⑩ 실행 중인 턴에 끼어듦'; exit 1; fi
+FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --drain-one demo:0.1
+test -f "$SAY_BUSY_DIR/_7__82" || { echo '⑩ 실행 중인 턴의 hook이 경과 시간으로 풀림'; exit 1; }
+# 정체 진단: 건수, watcher가 남긴 원인과 경과, 가장 오래된 요청 ID와 적재 시각
+printf 'hook %s\n' "$(( $(date +%s) - 125 ))" > "$q.wait"
+status="$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1)"
+[[ "$status" =~ ^대기\ 1건.*원인\ hook\ 12[5-9]초째.*가장\ 오래된\ 00000000000000c1\ [0-9-]+\ [0-9:]+\ 적재 ]] \
+    || { echo "⑩ 정체 진단 불충분: $status"; exit 1; }
+rm -f "$q.wait"; rm -rf "$q.lock"
+status="$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1)"
+[[ "$status" == *'watcher 없음(say --drain demo:0.1)'* ]] || { echo "⑩ watcher 없는 큐를 드러내지 않음: $status"; exit 1; }
+[ "$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1 | wc -l)" = 1 ] || { echo '⑩ status 출력이 한 줄이 아님'; exit 1; }
+test -f "$SAY_BUSY_DIR/_7__82" && test -s "$q" || { echo '⑩ --status가 상태를 바꿈'; exit 1; }
+
+# ⑪ 파인 교체(pane_pid 변경) 뒤 남은 이전 파인의 hook은 격리하고 큐를 흘린다. 수신 역할을 다시 대조한다.
+printf 'hook %s 1111\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__82"
+FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'running turn message' "$FAKE_TMUX_LOG" || { echo '⑪ 교체 전 파인 마커가 큐를 막음'; exit 1; }
+ls "$SAY_BUSY_DIR"/stale/_7__82.*.pane >/dev/null 2>&1 || { echo '⑪ 교체 전 파인 마커가 격리되지 않음'; exit 1; }
+test ! -s "$q" || { echo '⑪ 큐가 남음'; exit 1; }
+
+# ⑫ 현재 세대의 start는 기동이 끝나기 전엔 오래돼도 막고, ready면 유예 뒤 풀린다.
+printf 'start %s 4242\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__83"; touch -d '2 minutes ago' "$SAY_BUSY_DIR/_7__83"
+ql 'start gate message' > "$q"
+FAKE_START_STATE=starting FAKE_TMUX_STATE='$7:%83' "$repo_dir/bin/say" --drain-one demo:0.1
+if grep -q 'start gate message' "$FAKE_TMUX_LOG"; then echo '⑫ 기동 중 파인 셸에 입력함'; exit 1; fi
+FAKE_START_STATE=ready FAKE_TMUX_STATE='$7:%83' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'start gate message' "$FAKE_TMUX_LOG" || { echo '⑫ ready 파인의 start가 풀리지 않음'; exit 1; }
+
+# ⑬ say가 남기는 busy 마커에는 서버와 파인 세대가 있다.
+rm -f "$SAY_BUSY_DIR/_7__84"
+FAKE_TMUX_STATE='$7:%84' "$repo_dir/bin/say" demo:0.1 'generation stamped' 2>/dev/null
+[ "$(cat "$SAY_BUSY_DIR/_7__84")" = "say $FAKE_SERVER_GEN 4242" ] || { echo "⑬ 마커 세대 없음: $(cat "$SAY_BUSY_DIR/_7__84")"; exit 1; }
+
+# ⑭ 격리한 마커가 현재 스피너를 가리지 않는다. 마커가 없어도 스피너가 돌거나 관리 파인이 기동 중이면 보내지 않는다.
+rm -f "$q"; : > "$FAKE_TMUX_LOG"
+printf '%s\n' start > "$SAY_BUSY_DIR/_7__85"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__85"
+ql 'spinner after stale marker' > "$q"
+FAKE_CAPTURE_SCREEN='(231s working)' FAKE_TMUX_STATE='$7:%85' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_CAPTURE_SCREEN='(231s working)' FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_START_STATE=starting FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_START_STATE=failed FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+if grep -q 'spinner after stale marker' "$FAKE_TMUX_LOG"; then echo '⑭ 진행 중이거나 기동 중인 파인에 보냄'; exit 1; fi
+test -s "$q" || { echo '⑭ 큐가 사라짐'; exit 1; }
+FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'spinner after stale marker' "$FAKE_TMUX_LOG" || { echo '⑭ 유휴 파인에 보내지 않음'; exit 1; }
+
+# ⑮ 본문과 Enter 사이에 파인이 교체되면 Enter를 새 셸에 보내지 않고 요청을 큐에 남긴다.
+rm -f "$q" "$SAY_BUSY_DIR/_7__87"; : > "$FAKE_TMUX_LOG"
+export FAKE_PANE_PID_FILE="$test_dir/pane-pid"; printf '4242\n' > "$FAKE_PANE_PID_FILE"
+mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+FAKE_RESPAWN_ON_LITERAL=5555 FAKE_TMUX_STATE='$7:%87' SAY_MESSAGE_ID=00000000000000d1 \
+    "$repo_dir/bin/say" demo:0.1 'respawned before enter' 2>/dev/null
+if grep -q 'Enter' "$FAKE_TMUX_LOG"; then echo '⑮ 교체된 파인에 Enter를 보냄'; exit 1; fi
+grep -q '^00000000000000d1' "$q" || { echo '⑮ 요청이 큐에 남지 않음'; exit 1; }
+rm -rf "$q.lock" "$q"; unset FAKE_PANE_PID_FILE
+
+# ⑯ 원장에는 본문 없이 Task, Result, 지적 ID가 남고 team tasks가 지적별 재작업을 집계한다.
+rm -f "$SAY_BUSY_DIR/_7__88" "$SAY_BUSY_DIR/events.jsonl"
+FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, bad, fix; F2: b.py' 2>/dev/null
+rm -f "$SAY_BUSY_DIR/_7__88"
+FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, still bad' 2>/dev/null
+grep -q '"task": "T9", "result": "changes-requested", "findings": "F1,F2"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑯ 원장 필드: $(cat "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+if grep -q 'bad' "$SAY_BUSY_DIR/events.jsonl"; then echo '⑯ 원장에 본문이 남음'; exit 1; fi
+tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" T9)"
+grep -q '^Task T9: 메시지 2건' <<< "$tasks" && grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" && grep -q '^  F2: 수정요청 1회' <<< "$tasks" \
+    || { echo "⑯ tasks 집계: $tasks"; exit 1; }
+
+# ⑰ 짧은 메시지도 submitted를 남기고, 즉시 전송 실패도 failed를 남긴다.
+rm -f "$SAY_BUSY_DIR/_7__89"
+SAY_MESSAGE_ID=00000000000000e1 FAKE_TMUX_STATE='$7:%89' "$repo_dir/bin/say" demo:0.1 'ok' 2>/dev/null
+grep -q '"id": "00000000000000e1", "event": "submitted"' "$SAY_BUSY_DIR/events.jsonl" || { echo '⑰ 짧은 메시지 submitted 없음'; exit 1; }
+if FAKE_CAPTURE_SCREEN='> direct failure body' SAY_NOWAIT=1 SAY_MESSAGE_ID=00000000000000e2 FAKE_TMUX_STATE='$7:%90' \
+    "$repo_dir/bin/say" demo:0.1 'direct failure body' 2>/dev/null; then echo '⑰ 잔류가 성공'; exit 1; fi
+grep -q '"id": "00000000000000e2", "event": "failed".*"reason": "input_left"' "$SAY_BUSY_DIR/events.jsonl" || { echo '⑰ 즉시 전송 실패 failed 없음'; exit 1; }
+
+# ⑱ 점이 든 Task ID를 보존하고, 같은 지적 ID라도 작성자가 다르면 교착 횟수를 따로 센다.
+rm -f "$SAY_BUSY_DIR/_7__91"
+FAKE_TMUX_STATE='$7:%91' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: ROLE.2. Result: changes-requested. Items: F2 x' 2>/dev/null
+python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" ROLE.2 | grep -q '^Task ROLE.2:' || { echo '⑱ 점 든 Task ID 손실'; exit 1; }
+for to in backend-developer frontend-developer; do
+    python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=R9 result=changes-requested findings=F1 from=code-reviewer "to=$to"
+done
+tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" R9)"
+if grep -q '교착 기준 도달' <<< "$tasks"; then echo "⑱ 작성자별로 세지 않음: $tasks"; exit 1; fi
+grep -q '^  F1: 수정요청 2회' <<< "$tasks" && grep -q '^    frontend-developer: 수정요청 1회' <<< "$tasks" || { echo "⑱ 합계나 작성자 표시 없음: $tasks"; exit 1; }
+unset FAKE_SERVER_GEN
+
+echo 'say generation tests passed'

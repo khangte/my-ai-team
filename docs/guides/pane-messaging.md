@@ -48,6 +48,7 @@ say :0.0 "[backend-developer] Tests passed."
 | 유휴지만 기존 큐가 있음 | 기존 큐 뒤에 적재 |
 | `SAY_NOWAIT=1` | 큐를 우회해 즉시 전송 |
 
+busy 마커 한 줄은 `<상태> <서버 세대> <파인 세대>`다. 상태는 `say`(제출 선점), `hook`(턴 시작 훅), `start`(역할 재기동)이고, 서버 세대는 tmux `#{pid}:#{start_time}`, 파인 세대는 `#{pane_pid}`다. tmux 서버가 재시작되면 세션과 파인 고유 ID가 재사용될 수 있다. 그래서 `say`는 서버 세대가 다르거나, 세대 칸이 없는 이전 형식 마커가 서버 시작보다 먼저 만들어졌거나, 파인 세대가 다르면 그 마커를 `team-busy/stale/<키>.<epoch>.<server|pane>`로 격리하고 유휴로 본다. 같은 세대의 `hook`은 경과 시간만으로 풀지 않는다. 격리했거나 마커가 없는 파인도 `@team_start_state`가 `starting`이나 `failed`이거나 화면 스피너가 돌면 busy로 본다. 시작과 해제 훅은 생성 시점의 세대를 명령에 고정하므로, 교체 전 파인의 늦은 해제는 다른 파인 세대의 마커를 지우지 않는다. 본문 입력 뒤 Enter 전에 `pane_pid`가 바뀌면 Enter를 보내지 않고 요청을 큐에 남긴다.
 상태 마커 키는 tmux의 세션·pane 고유 ID를 사용한다. 큐 키는 해석된 논리 주소(`세션:창.pane`)를 사용하므로 같은 주소로 재기동한 팀에서도 큐를 다시 처리할 수 있다.
 기본 경로는 `$HOME/.cache/team-busy`, `team-say`, `team-say-queue`이며 각각 `SAY_BUSY_DIR`, `SAY_REPORT_DIR`, `SAY_QUEUE_DIR`로 바꿀 수 있다.
 
@@ -57,9 +58,11 @@ Stop 훅은 busy 정리 후 `say --drain-one`을 예약하고, 팀 기동 시에
 Claude `StopFailure`(API 오류·한도)는 Stop과 같은 명령을 실행한다. Codex `Interrupt`(사용자 중단)는 미보고 신호 없이 busy만 풀고 큐를 흘린다.
 
 `say` 호출 하나는 16자리 hex 요청 ID 하나를 가진다(`team retry`는 `SAY_MESSAGE_ID`로 새 ID를 넘긴다).
-큐 한 줄은 `id<TAB>역할<TAB>프로젝트<TAB>본문`이다. watcher는 보내기 전에 줄의 역할·프로젝트를 대상 파인의 현재 `@role`·`@project`와 대조한다.
+큐 한 줄은 `id<TAB>역할<TAB>프로젝트<TAB>적재 epoch<TAB>본문`이다. 적재 epoch이 없는 4칸 줄도 이전 형식으로 읽는다. watcher는 보내기 전에 대상 파인의 역할과 프로젝트를 다시 읽고 줄의 역할, 프로젝트를 대상 파인의 현재 `@role`, `@project`와 대조한다.
 다르면 보내지 않고 실패 기록(`reason=role_changed`·`project_changed`, 원래 역할)으로 옮긴 뒤 다음 줄로 넘어간다. `team retry`가 원래 역할의 현재 파인으로 보낸다.
 본문만 있는 기존 형식 줄은 대조 없이 그대로 보낸다.
+
+`say --status <파인|역할>`은 상태를 바꾸지 않고 `대기 N건, 원인 <reason> N초째, 가장 오래된 <id> <적재 시각>`을 한 줄로 출력한다. `team status`도 같은 출력을 쓴다. 원인은 watcher가 `<큐>.wait`에 남긴 `hook`, `spinner`, `say-grace`, `start-grace`, `start-not-ready`, `pane-unavailable` 중 하나다. watcher 없이 큐만 남았으면 `watcher 없음(say --drain <주소>)`으로 표시하므로, Stop 훅이 오지 않는 수동 파인에서는 그 명령으로 다시 흘린다.
 
 ### 수신 상태
 
@@ -72,6 +75,8 @@ Claude `StopFailure`(API 오류·한도)는 Stop과 같은 명령을 실행한�
 | `수신 미확인 — 파인 화면 확인` | 45초가 지나도록 훅이 같은 본문을 받지 못했다 | 파인 화면에서 입력창·오류를 본다 |
 | `수신 미확인(파인 교체)` | 제출 뒤 파인 프로세스가 바뀌었다(재기동) | 필요하면 다시 보낸다 |
 | `수신 확인 미지원(재기동 후 표시)` | 파인이 수신 확인 훅 이전 설정으로 기동됐다(`@team_receipt` 없음) | 재기동 뒤부터 표시된다 |
+
+요청 ID별 원장은 `team-busy/events.jsonl`이다. `queued`(큐 적재), `submitted`(입력 제출), `received`(수신 훅 확인), `finished`(그 요청으로 시작한 턴의 Stop), `failed`(실패 기록) 이벤트를 남기고, `team retry`의 재제출은 `retry_of`로 원래 요청을 잇는다. 원래 요청에 `received`가 있으면 `team retry`는 중복 실행을 막기 위해 재제출하지 않는다. 수신 훅은 턴마다 `.turn`을 새로 쓰므로, 사용자가 직접 입력한 턴이 이전 요청의 종료로 기록되지 않는다. 받은 요청이 `Result: note`인 턴은 Stop 훅이 종료만 기록하고 team-lead 미보고 신호를 생략한다.
 
 `team failures`는 실패마다 이유(`retries_exhausted`·`role_changed`·`project_changed`)와 재제출 여부를 보여 준다. 같은 실패 ID는 한 번만 재제출된다(`retried/<실패 ID>` 표식). 재제출한 실패는 `team status`의 실패 수에서 빠진다.
 

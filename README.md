@@ -130,6 +130,10 @@ tmux kill-session -t team1                    # 종료
 | `./bin/team failures` | 전송 실패로 큐에서 빠진 메시지 목록 |
 | `./bin/team retry <실패_ID>` | 실패 메시지 재제출 |
 | `./bin/team restart-role <역할> [모델] [경로]` | 그 역할 파인만 재기동(세션, 다른 파인 유지) |
+| `./bin/team tasks [Task_ID]` | Task별 인계 수, 전체 경과 시간, 지적 ID별 수정요청 횟수 |
+| `./bin/say --status <파인\|역할>` | 대기 건수, 정체 원인과 경과 시간, 가장 오래된 요청 ID와 적재 시각 |
+| `./bin/snapshot id\|record\|verify\|status` | 판정을 검증한 변경본 식별자에 묶고 스테이징, 커밋과 대조 [승인 스냅샷과 실행기](docs/guides/approval-snapshot.md) |
+| `./bin/runner run\|status` | 고정 변경본에서 검사 명령을 격리 실행하는 선택 사용 파일럿 |
 
 ### 패널 간 메시지
 

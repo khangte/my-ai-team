@@ -151,7 +151,7 @@ grep -q $'^code-reviewer|gpt-6.2-sol|medium\r$' "$p/team/members.conf" || fail "
 grep -qF "$t/state/busy" "$p/.team/_runtime/architect.settings.json" || fail "훅이 세션 상태 경로를 쓰지 않음"
 # 기동 전 메시지가 빈 셸에 입력되지 않도록 대상 파인을 기동 유예(start) busy로 막아 두었다.
 key="$(tmux display-message -p -t rr-test:0.1 '#{session_id}:#{pane_id}')"
-grep -qx start "$t/state/busy/${key//[^0-9A-Za-z]/_}" || fail "대상 파인 busy 차단 없음"
+grep -qE "^start [0-9]+:[0-9]+ [0-9]+$" "$t/state/busy/${key//[^0-9A-Za-z]/_}" || fail "대상 파인 busy 차단 없음"
 # 다른 역할의 생성물은 정리되지 않았다.
 [ "$(cat "$p/.team/_runtime/backend-developer.prompt.md")" = keep ] && [ -L "$p/.team/backend-developer/.claude/skills/x" ] || fail "다른 역할 생성물이 지워짐"
 
@@ -179,7 +179,7 @@ out="$(run_team restart-role code-reviewer "$p")" || fail "Codex 재기동 실�
 [ -f "$STUB_MARK.codex-hooks-trusted" ] || fail "Codex 훅 신뢰 키가 메뉴에 전달되지 않음"
 grep -q -- '^codex .*--model gpt-6.2-sol' "$STUB_MARK" || fail "codex 기동 인자 없음: $(cat "$STUB_MARK")"
 key="$(tmux display-message -p -t rr-test:0.3 '#{session_id}:#{pane_id}')"; key="${key//[^0-9A-Za-z]/_}"
-grep -qx start "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 없음: $(cat "$t/state/busy/$key" 2>/dev/null)"
+grep -qE "^start [0-9]+:[0-9]+ [0-9]+$" "$t/state/busy/$key" || fail "Codex 파인 기동 유예 표시 없음: $(cat "$t/state/busy/$key" 2>/dev/null)"
 # STARTUP_GRACE(45초)가 지난 것으로 만든다. hook 표시였다면 Stop 없이 영원히 busy로 남는다.
 touch -d '-60 seconds' "$t/state/busy/$key"
 # 남은 항목은 재기동 뒤 drain이 띄운 watcher가 유예 만료 후 보낸다(watcher가 있으면 --drain-one은 물러난다).

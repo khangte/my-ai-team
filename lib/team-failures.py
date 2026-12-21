@@ -104,7 +104,8 @@ elif action == "list":
 elif action == "get":
     for entry in entries:
         if entry["id"] == args[0]:
-            print(entry["role"], entry["message"], sep="\n")
+            # 셋째 줄 이후가 본문이다. message_id가 없는 예전 항목은 "-"다.
+            print(entry["role"], entry.get("message_id", "-"), entry["message"], sep="\n")
             break
     else:
         sys.exit("이 프로젝트와 세션에 해당하는 실패 ID가 없습니다.")

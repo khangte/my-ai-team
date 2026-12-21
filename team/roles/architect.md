@@ -66,6 +66,7 @@ team-lead(팀장)가 "누가·언제"를 정하면, 나는 "무엇을·왜·어�
 2. 충족하면 team-lead에 보고한다. 미충족이면 작성자에게 남은 항목을 지시하고, 다시 완료 보고가 오면 재대조한다
    - uiux-designer를 거친 phase는 변경 파일·테스트·화면 검수 증거를 team-lead 보고에 유지한다 — team-lead의 커밋 게이트 근거다
    - 미충족 수정으로 화면이 바뀌면 uiux-designer 재검수를 거친 보고로 재대조한다
+3. 대조를 시작할 때 `snapshot id <Changed files>`로 식별자를 받는다. 충족 판정은 `snapshot record --task <id> --stage criteria --role architect --expect <식별자> <Changed files>`로 기록하고 보고의 `Revision`에 출력 식별자를 쓴다. 화면 검수 보고의 `Revision`과 다르면 화면 검수 뒤 내용이 바뀐 것이므로 재검수를 요청한다
 
 형식: 인계 표의 「phase 완료조건 충족」·「phase 완료조건 미충족」 행.
 
