@@ -1,7 +1,7 @@
 # My AI team
 
-Claude Code와 Codex를 tmux 패널에서 함께 실행하는 멀티에이전트 팀 환경입니다.
-프로젝트마다 팀 구성, 모델, 역할 지침을 바꿀 수 있습니다.
+Claude Code와 Codex를 tmux 패널 2개에서 함께 실행하는 멀티에이전트 팀 환경입니다.
+Claude `team-lead`가 설계와 구현을 자식 에이전트로 처리하고, Codex `code-reviewer`가 모든 코드 변경을 독립 검증합니다.
 
 ## 빠른 시작
 
@@ -13,10 +13,11 @@ cd ~/ai-setup
 ./install/wsl.sh /path/to/project    # 최초 1회 의존성 설치
 ./setup-team.sh /path/to/project    # 팀 실행
 
-tmux attach -t team1               # 팀 세션 접속
+tmux attach -t team2              # 팀 세션 접속
 ```
 
-- 사용하는 공급자 로그인 필요: Claude는 `/login`, Codex는 `codex login` (미로그인 시 실행 중 안내)
+- Claude와 Codex 로그인이 모두 필요: Claude는 `/login`, Codex는 `codex login` (미로그인 시 실행 중 안내)
+- 기본 구성은 [team/members.conf](team/members.conf)의 두 파인. 바꾸려면 [프로젝트별 설정](#프로젝트별-설정)
 
 > [!WARNING]
 > 팀 파인은 승인 없이 실행됩니다(`claude --dangerously-skip-permissions`, `codex --dangerously-bypass-approvals-and-sandbox`). 파일 수정, 삭제에 승인을 받지 않으므로 git 관리 프로젝트나 격리 환경에서 사용하세요.
@@ -35,39 +36,41 @@ tmux attach -t team1               # 팀 세션 접속
 
 ```bash
 ./install/docker.sh /path/to/project
-docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux attach -t team1"
+docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux attach -t team2"
 ```
 
 ## 팀 구성
 
 ![팀 구조](docs/diagrams/team-structure.png)
 
-| 역할 | 담당 |
-| --- | --- |
-| team-lead | 작업 배분, 결과 수합, 사용자 대화, git 커밋 |
-| architect | 스펙, 설계, 구현 계획, 기술 조사, 완료조건 판정, 설계 이탈 승인 |
-| uiux-designer | UX, 레퍼런스 조사, UI/UX 명세, 구현 화면 검수 |
-| frontend-developer | 프론트엔드 구현, API 연동, 반응형, 브라우저 검증 |
-| backend-developer | 백엔드 구현, API, DB, 테스트, 빌드 |
-| code-reviewer | 코드 리뷰, QA, 커버리지 판정 |
+| 파인 | 역할 | 모델 | 담당 |
+| --- | --- | --- | --- |
+| 0 | team-lead | claude-sonnet-5-5 (Claude) | 작업 배분, 작은 단일 파일 수정, 결과 통합, 사용자 대화, git 커밋 |
+| 1 | code-reviewer | gpt-6.2-sol (Codex) | 코드 리뷰, Design QA, 승인 기록 |
 
-- 작업 흐름: (architect 계획) → uiux-designer 명세 → frontend-developer 구현 → uiux-designer 화면 검수 → code-reviewer 리뷰 → team-lead 커밋
-- 사용자 대화, 커밋은 0번 파인(첫 행 역할)만 한다.
-- 기본은 위 6인 구성이다. 두 파인 하이브리드(Claude team-lead + Codex code-reviewer, 나머지 역할은 자식 에이전트)는 `MODE=hybrid` 선택형 시범 구성이다 [하이브리드 팀](docs/guides/hybrid-team.md)
+- 작업 흐름: team-lead가 직접 수정하거나 자식에게 배분 → 테스트 → code-reviewer 검증 → team-lead 커밋
+- UI 작업 흐름: `hybrid-ui-designer` 명세 → `hybrid-frontend` 구현 → `web-qa` 화면 증거 → code-reviewer가 `hybrid-design-qa`로 화면 검수 후 코드 리뷰
+- 직접 수정 조건, 반려와 보류 규칙: [하이브리드 팀](docs/guides/hybrid-team.md)
+- 프로젝트 `members.conf`에서 `MODE`를 빼고 역할 줄을 늘리면 6인 팀으로 실행 [팀 구성 선택](docs/guides/team-composition.md)
 
 ### 서브에이전트
 
-파인으로 상주할 필요 없는 작업은 서브에이전트에 맡깁니다. setup은 팀에 있는 공급자에 맞춰 `.claude/agents/`와 `.codex/agents/`의 정의를 대상 프로젝트로 복사합니다.
+파인 없이 호출될 때만 실행합니다. setup은 `.claude/agents/`, `.codex/agents/`, `team/hybrid/agents/`의 정의를 대상 프로젝트로 복사합니다.
 
-| 에이전트 | 모델 | 역할 |
-| --- | --- | --- |
-| `researcher` | sonnet (Claude), gpt-6.1-terra (Codex) | 코드, git 이력, 웹, 공식 문서, 논문을 조사하고 같은 형식으로 출처와 미확인 항목을 보고. architect와 doc-verifier는 현재 파인의 정의를 직접 호출 |
-| `test-engineer` | haiku | 테스트, 빌드, 린트, 타입 검사 실행, 또는 호출자가 정한 케이스 표와 기준 테스트로 반복 테스트를 작성하고 실행 결과를 보고 |
-| `web-qa` | sonnet | frontend-developer의 화면 동작, 접근성 검증과 스크린샷 수집 |
-| `design-qa` | gpt-6.1-terra | (Codex) uiux-designer가 호출. frontend-developer 증거를 명세와 대조하고 빠진 항목만 브라우저에서 확인 |
+| 호출자 | 에이전트 | 모델 | 역할 |
+| --- | --- | --- | --- |
+| team-lead | `hybrid-architect` | 부모 모델 상속 | 계획, 완료조건 대조 |
+| team-lead | `hybrid-backend` | 부모 모델 상속 | 서버, API 구현 |
+| team-lead | `hybrid-frontend` | claude-sonnet-5-5 | 프론트엔드 구현, 반려 수정 |
+| team-lead | `hybrid-ui-designer` | gpt-6.3-astra | UI/UX 명세. 서브에이전트가 아닌 Codex 워커([bin/codex-worker](bin/codex-worker)) |
+| team-lead | `test-engineer` | haiku | 테스트, 빌드, 린트, 타입 검사 실행과 반복 테스트 작성 |
+| team-lead | `web-qa` | sonnet | 화면 동작, 접근성 검증과 스크린샷 수집 |
+| team-lead, code-reviewer | `researcher` | sonnet (Claude), gpt-6.1-terra (Codex) | 코드, git 이력, 웹, 공식 문서, 논문 조사 |
+| code-reviewer | `hybrid-reviewer` | gpt-6.2-sol | 읽기 전용 검토 |
+| code-reviewer | `hybrid-design-qa` | gpt-6.3-astra | 실제 화면과 명세 대조 |
 
-- `.claude/agents/`의 정의는 Claude 파인이 `Agent` 도구로, `.codex/agents/`의 정의(`*.toml`)는 Codex 파인이 서브에이전트 요청으로 호출합니다. 서로의 정의는 쓸 수 없어, 필요하면 `say team-lead`로 요청합니다.
-- 단순 코드 탐색은 `caveman:cavecrew-investigator`(team-lead, tech-writer 한정)를 씁니다.
+- Claude 파인과 Codex 파인은 서로의 서브에이전트 정의를 쓸 수 없습니다.
+- 자식의 `say`, `tmux`, `git commit/push`, `snapshot` 기록은 [bin/child-guard](bin/child-guard)가 거부합니다.
 
 ## 설정
 
@@ -75,22 +78,19 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 - 대상 프로젝트에 `team/members.conf`가 있으면 저장소 기본값 대신 그 파일만 사용
 - 저장소의 [team/members.conf](team/members.conf)를 복사해 수정
-- 역할 줄을 추가, 삭제해 팀원 구성 조정 [팀 구성 선택](docs/guides/team-composition.md)
 
 ```text
 # /path/to/project/team/members.conf
 # tmux 세션 이름
-SESSION=team1
-# 팀원 정의
-team-lead|claude-sonnet-5-5|medium
-architect|claude-sonnet-5-5|high
-uiux-designer|gpt-6.1-terra|medium
-frontend-developer|gpt-6.1-terra|medium
-backend-developer|claude-sonnet-5-5|medium
-code-reviewer|gpt-6.1-sol|medium
+SESSION=team2
+MODE=hybrid
+# role|model|effort
+team-lead|claude-sonnet-5-5|high
+code-reviewer|gpt-6.2-sol|medium
 ```
 
 - 형식: `role|model|effort`, 줄 순서 = 패널 배치 순서
+- `MODE=hybrid`는 Claude `team-lead`, Codex `code-reviewer` 두 줄만 이 순서로 허용 (다르면 기동 전 거부)
 - 필수: `SESSION`, `role`, `model` (비었거나 형식 오류 시 경고 후 중단)
 - `model`: 전체 모델 ID, 접두사로 공급자 결정 (`claude-*` Claude, `gpt-*` Codex)
 - `effort`: `low`/`medium`/`high`/`xhigh`/`max` 중 모델 지원 값. 비우면 CLI 기본값(테두리에 `effort 비어 있음` 표시)
@@ -101,11 +101,12 @@ code-reviewer|gpt-6.1-sol|medium
 | --- | --- |
 | `team/common/CLAUDE.md` | 대상 프로젝트 루트의 `CLAUDE.md`에 마커 블록으로 병합(심볼릭 링크면 실제 파일, 이미 있는 `@import` 줄은 중복하지 않음) |
 | `team/common/AGENTS.md` | 커스터마이즈 가능한 팀 지침 원본. 대상 프로젝트 `AGENTS.md`에는 이 파일 경로를 가리키는 한 줄만 마커 블록으로 기록 |
-| `team/roles/{역할}.md` | 프로젝트 `team/roles/` → 프로젝트 `team/{역할}.md`(예전 위치) → 저장소 기본 지침 순으로 사용 |
+| `team/hybrid/{역할}.md` | 두 파인의 역할 지침. 저장소 원본만 사용 |
+| `team/roles/{역할}.md` | 6인 구성 전용. 프로젝트 `team/roles/` → 프로젝트 `team/{역할}.md`(예전 위치) → 저장소 기본 지침 순으로 사용 |
 | `team/config.claude.sh`/`team/config.codex.sh` | 역할별 스킬/플러그인 배분. 프로젝트 파일이 있으면 기본 배분표를 통째로 대체 |
-| `lib/team-core.md` | 모든 역할 지침에 항상 붙는 팀 공통, 통신 규칙. 저장소 원본만 읽으며 프로젝트가 덮어쓸 수 없음 |
+| `lib/team-core.md` | 6인 구성의 모든 역할 지침에 붙는 팀 공통, 통신 규칙. 저장소 원본만 읽음 |
 
-- 새 역할 추가 시 `team/roles/{역할}.md` 작성, 배분표에 스킬 배정
+- 6인 구성에 새 역할 추가 시 `team/roles/{역할}.md` 작성, 배분표에 스킬 배정
 - 상세: [스킬, 플러그인 가이드](docs/guides/skill-allocation.md)
 
 ## 운영
@@ -113,9 +114,9 @@ code-reviewer|gpt-6.1-sol|medium
 ### 세션 관리
 
 ```bash
-tmux attach -t team1                          # 접속
-tmux capture-pane -t team1:0.2 -p | tail -5    # 특정 패널 진행 확인
-tmux kill-session -t team1                    # 종료
+tmux attach -t team2                          # 접속
+tmux capture-pane -t team2:0.1 -p | tail -5    # 특정 패널 진행 확인
+tmux kill-session -t team2                    # 종료
 ```
 
 - `setup-team.sh` 재실행 시 같은 이름의 기존 세션을 종료하고 새로 구성
@@ -143,10 +144,10 @@ tmux kill-session -t team1                    # 종료
 ### 패널 간 메시지
 
 ```bash
-say team-lead "[backend-developer] Implementation complete."
-say :0.0 "[backend-developer] Tests passed."
-SAY_NOWAIT=1 say backend-developer "Stop the current task."   # 작업 중단
-./bin/say team1:0.0 "..."                          # 팀 밖 셸에서
+say team-lead "[code-reviewer] Review complete."
+say :0.0 "[code-reviewer] Tests passed."
+SAY_NOWAIT=1 say code-reviewer "Stop the current task."   # 작업 중단
+./bin/say team2:0.0 "..."                          # 팀 밖 셸에서
 ```
 
 - 상대가 작업 중이면 큐에 쌓였다가 유휴 시 전달
@@ -165,11 +166,14 @@ ai-setup/
 ├── bin/                 # 팀 패널 PATH에 등록되는 실행 파일
 │   ├── team             # doctor/status/failures/retry
 │   ├── say              # 패널 간 메시지 전송, 큐
+│   ├── child-guard      # 자식 에이전트의 say, 커밋, 승인 기록 차단
+│   ├── codex-worker     # team-lead가 Codex 워커 실행
+│   ├── snapshot         # 검증 판정을 변경본에 결속
 │   ├── log-hook         # 프롬프트, 툴 사용 로그 기록 훅
 │   └── guard/git        # 0번 외 파인의 커밋 계열 git 명령 차단
 ├── lib/                 # 설치, 실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl/mac/docker)
-├── team/                # 기본 팀 구성, 역할 지침, 스킬 배분표 (roles/: 역할 지침, common/: 대상 프로젝트 루트에 병합되는 파일)
+├── team/                # 기본 팀 구성, 역할 지침, 스킬 배분표 (hybrid/: 두 파인 지침과 자식 정의, roles/: 6인 역할 지침, common/: 대상 프로젝트 루트에 병합되는 파일)
 ├── .claude/agents/      # Claude 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
 ├── .codex/agents/       # Codex 서브에이전트 정의 (design-qa.toml, researcher.toml)
 ├── CLAUDE.md/AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md를 가리키는 한 줄)
