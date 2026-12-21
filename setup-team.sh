@@ -139,6 +139,10 @@ if [ "$TEAM_MODE" = hybrid ] && [ -n "${CLAUDE_PLUGIN_ROLES[playwright@claude-pl
     [ "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" != "*" ]; then
     CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]+=" team-lead"
 fi
+# 하이브리드 code-reviewer는 ui-review에서 Design QA 자식(hybrid-design-qa)으로 실제 화면을 연다. 자식은 부모 MCP를 물려받는다.
+if [ "$TEAM_MODE" = hybrid ] && [[ " ${CODEX_PLAYWRIGHT_ROLES:-} " != *" code-reviewer "* ]] && [ "${CODEX_PLAYWRIGHT_ROLES:-}" != "*" ]; then
+    CODEX_PLAYWRIGHT_ROLES="${CODEX_PLAYWRIGHT_ROLES:+$CODEX_PLAYWRIGHT_ROLES }code-reviewer"
+fi
 
 merge_hybrid_lead_skills() {
     # 하이브리드 자식은 부모 파인 cwd의 스킬만 쓴다. 자식 정의의 skills: 목록이 가리키는 설계, 구현 스킬을 team-lead에 모아 둔다.
@@ -684,6 +688,8 @@ settings = {
 # 하이브리드 자식(agent_id가 있는 호출)의 파인 간 전송, 판정 기록, 커밋을 막는다.
 if env["SETTINGS_CHILD_GUARD"]:
     settings["hooks"]["PreToolUse"].append(hook(env["SETTINGS_CHILD_GUARD"], "Bash"))
+    # 모델을 고정한 자식(hybrid-frontend)의 Agent 호출이 다른 모델로 바뀌지 않게 한다.
+    settings["hooks"]["PreToolUse"].append(hook(env["SETTINGS_CHILD_GUARD"], "Agent|Task"))
 if env["SETTINGS_PLAYWRIGHT"]:
     settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
     settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
@@ -1138,14 +1144,17 @@ if [ -z "${RESTART_ROLE:-}" ]; then
             rm -- "$old_agent_file"
         done
         # 하이브리드에서 6인 구성으로 돌아오면 복사했던 하이브리드 자식 정의를 내용이 그대로일 때만 지운다.
-        if [ "$TEAM_MODE" != hybrid ]; then
-            for f in "$TEAM_DIR/hybrid/agents/$agent_provider/"*."$agent_ext"; do
-                old_agent_file="$PROJECT_DIR/.$agent_provider/agents/${f##*/}"
-                [ -f "$f" ] && [ -f "$old_agent_file" ] && [ ! -L "$old_agent_file" ] || continue
-                grep -qxF "${f##*/} $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
-                rm -- "$old_agent_file"
-            done
-        fi
+        # 은퇴한 정의(UI 설계는 Codex 워커로 옮김)는 방식과 관계없이 같은 조건으로 지운다.
+        retired_agents=()
+        [ "$agent_provider" != claude ] || retired_agents=(hybrid-ui-designer.md)
+        hybrid_agent_files=()
+        [ "$TEAM_MODE" = hybrid ] || hybrid_agent_files=("$TEAM_DIR/hybrid/agents/$agent_provider/"*."$agent_ext")
+        for f in "${hybrid_agent_files[@]}" "${retired_agents[@]}"; do
+            old_agent_file="$PROJECT_DIR/.$agent_provider/agents/${f##*/}"
+            [ -f "$old_agent_file" ] && [ ! -L "$old_agent_file" ] || continue
+            grep -qxF "${f##*/} $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
+            rm -- "$old_agent_file"
+        done
         printf '%s' "$agents_owned_new" > "$agents_owned"
     done
 fi

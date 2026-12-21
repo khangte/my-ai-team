@@ -350,6 +350,8 @@ def main(argv):
     p_rel.add_argument("--task", required=True)
     p_rel.add_argument("--reason", required=True)
     args = parser.parse_args(argv)
+    if os.environ.get("TEAM_WORKER") and args.action in ("start", "record", "hold", "release"):
+        sys.exit(f"Codex 워커({os.environ['TEAM_WORKER']})는 판정을 기록하지 않는다. 결과는 team-lead에게 돌려준다")
     paths = to_root(getattr(args, "paths", []))
 
     if args.action == "id":

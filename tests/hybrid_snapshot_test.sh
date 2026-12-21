@@ -327,4 +327,30 @@ grep -q '세 번째 변경본을 반려할 때도 `--status fail' "$repo_dir/tea
     || fail '㉕ 리뷰어 지침이 세 번째 반려를 기록하지 않음'
 ! grep -q '더 반려하지 않는다' "$repo_dir/team/hybrid/code-reviewer.md" || fail '㉕ 기록 없이 멈추는 옛 규칙이 남음'
 
+# ㉖ 직접 구현 경로: 지침의 묶음 예시를 그대로 실행한다. 테스트가 실패하면 tests를 기록하지 않고 멈추고,
+# 통과하면 같은 식별자의 tests 기록을 리뷰어가 붙여 독립 review를 기록해야 verify가 통과한다.
+example="$(grep -o 'rev=\$(snapshot id <파일>) && [^`]*' "$repo_dir/team/hybrid/team-lead.md")"
+[ -n "$example" ] || fail '㉖ 지침에 묶음 예시 없음'
+example="${example//<파일>/a.txt}"; example="${example//<테스트 명령>/bash t.sh}"; example="${example//<id>/T19}"
+snapshot() { as team-lead "$@"; }
+echo t.sh >> .git/info/exclude
+printf 'd1\n' > a.txt; git add a.txt
+as team-lead start --task T19 --kind small > /dev/null
+printf 'exit 1\n' > t.sh
+if eval "$example" > /dev/null 2>&1; then fail '㉖ 실패한 테스트에서 묶음이 계속됨'; fi
+! grep -q '"stage": "tests"' "$(git rev-parse --git-common-dir)/team-approvals/T19.jsonl" 2>/dev/null || fail '㉖ 실패한 테스트가 tests로 기록됨'
+printf 'exit 0\n' > t.sh
+eval "$example" > /dev/null || fail '㉖ 묶음 예시 실행 실패'
+expect_fail as team-lead verify --task T19 --staged --stage review
+bare team-lead T19 review --reuse-checks > /dev/null 2>&1 && fail '㉖ team-lead가 직접 구현을 스스로 승인함'
+bare code-reviewer T19 review --reuse-checks > /dev/null || fail '㉖ 리뷰어가 tests 기록을 붙여 review 실패'
+as team-lead verify --task T19 --staged --stage review > /dev/null || fail '㉖ 직접 구현 경로 verify 실패'
+unset -f snapshot
+lead="$repo_dir/team/hybrid/team-lead.md" reviewer="$repo_dir/team/hybrid/code-reviewer.md"
+grep -q '`Owner: team-lead`' "$lead" && grep -q '직접 구현한 코드 수정은 작아도 리뷰를 받는다' "$lead" || fail '㉖ 리드 지침의 직접 구현 규칙 없음'
+grep -q '위임 방식.*기본값(직접 구현, 직접 읽기, 오탈자 수정)보다 그 지시를 따른다.*`git commit`, 파인 간 전송, `snapshot` 판정 기록은 나만 한다' "$lead" \
+    && grep -q '^- 위임 지시가 없으면 직접 한다:' "$lead" && grep -q '쓰는 경로가 겹치지 않는 자식만 병렬로' "$lead" || fail '㉖ 위임 우선, 병렬 규칙 없음'
+grep -q '직접 구현이면 `Owner: F1=team-lead`' "$repo_dir/docs/guides/hybrid-team.md" || fail '㉖ 가이드의 Owner에 team-lead 없음'
+grep -q '`Owner`가 team-lead면' "$reviewer" && grep -q 'F1=team-lead' "$reviewer" || fail '㉖ 리뷰어 지침이 직접 구현 경로와 어긋남'
+
 echo 'PASS: hybrid_snapshot_test'

@@ -1,7 +1,7 @@
 ---
 name: hybrid-frontend
 description: 하이브리드 team-lead의 frontend 구현 자식. 부모가 정한 담당 경로 안에서 화면 마크업, 스타일, 컴포넌트, 클라이언트 상태를 구현하고 관련 테스트 결과를 돌려준다.
-model: inherit
+model: claude-sonnet-5-5
 tools: Read, Grep, Glob, Edit, Write, Bash
 skills: [systematic-debugging, receiving-code-review, verification-before-completion]
 ---

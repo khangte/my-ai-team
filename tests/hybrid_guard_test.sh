@@ -39,4 +39,38 @@ assign() { TEAM_MODE="$1" bash -c 'declare -A CLAUDE_PLUGIN_ROLES=(["playwright@
 [ "$(assign hybrid 'team-lead')" = 'team-lead' ] || fail '④ 중복 배정'
 [ "$(assign hybrid '*')" = '*' ] || fail '④ 전체 배정을 바꿈'
 [ "$(assign six 'frontend-developer uiux-designer')" = 'frontend-developer uiux-designer' ] || fail '④ 6인 구성 배정이 바뀜'
+# ⑤ Claude 자식과 Codex 자식 모두 Codex 워커를 부를 수 없다. 부모 리드는 부른다.
+[ "$(guard a1 'codex-worker hybrid-ui-designer --task T --brief b.md')" = 2 ] || fail '⑤ 자식의 codex-worker가 통과함'
+[ "$(guard a1 'cd /p && /opt/ai-setup/bin/codex-worker hybrid-ui-designer --task T')" = 2 ] || fail '⑤ 경로 붙은 codex-worker가 통과함'
+[ "$(guard '' 'codex-worker hybrid-ui-designer --task T --brief b.md')" = 0 ] || fail '⑤ 부모의 codex-worker가 막힘'
+
+# ⑥ hybrid-frontend는 claude-sonnet-5-5 고정이다. Agent 호출의 다른 model 인자와 전역 자식 모델 덮어쓰기를 거부한다.
+agent_call() { # <subagent_type> <model 또는 빈 값> [CLAUDE_CODE_SUBAGENT_MODEL]
+    local rc=0
+    python3 -I -c 'import json,sys; i={"subagent_type":sys.argv[1],"prompt":"x"}; i.update({"model":sys.argv[2]} if sys.argv[2] else {}); print(json.dumps({"tool_name":"Agent","tool_input":i}))' "$1" "$2" |
+        env ${3:+CLAUDE_CODE_SUBAGENT_MODEL="$3"} "$repo_dir/bin/child-guard" 2>/dev/null || rc=$?
+    echo "$rc"
+}
+[ "$(agent_call hybrid-frontend '')" = 0 ] || fail '⑥ model 없는 hybrid-frontend 호출이 막힘'
+[ "$(agent_call hybrid-frontend claude-sonnet-5-5)" = 0 ] || fail '⑥ 고정 모델과 같은 인자가 막힘'
+for m in opus haiku sonnet claude-opus-5-5; do
+    [ "$(agent_call hybrid-frontend "$m")" = 2 ] || fail "⑥ hybrid-frontend가 $m로 바뀜"
+done
+[ "$(agent_call hybrid-frontend '' claude-opus-5-5)" = 2 ] || fail '⑥ CLAUDE_CODE_SUBAGENT_MODEL 덮어쓰기가 통과함'
+[ "$(agent_call hybrid-frontend '' claude-sonnet-5-5)" = 0 ] || fail '⑥ 같은 모델의 전역 지정이 막힘'
+[ "$(agent_call hybrid-backend opus)" = 0 ] || fail '⑥ 고정하지 않은 자식의 model 인자가 막힘'
+grep -qx 'model: claude-sonnet-5-5' "$repo_dir/team/hybrid/agents/claude/hybrid-frontend.md" || fail '⑥ hybrid-frontend 정의의 모델 고정 없음'
+grep -qF '"hybrid-frontend": "claude-sonnet-5-5"' "$repo_dir/lib/team-child-guard.py" || fail '⑥ 훅의 고정 모델이 정의와 다름'
+
+# ⑦ 하이브리드 code-reviewer에 Playwright를 더한다(Design QA 자식이 실제 화면을 연다). 6인 구성은 그대로다.
+block="$(sed -n '/^# 하이브리드 code-reviewer는 ui-review/,/^fi$/p' "$repo_dir/setup-team.sh")"
+[ -n "$block" ] || fail '⑦ setup-team.sh에서 Codex Playwright 배정 블록을 찾지 못함'
+cassign() { TEAM_MODE="$1" CODEX_PLAYWRIGHT_ROLES="$2" bash -c "$block"'
+    printf "%s" "$CODEX_PLAYWRIGHT_ROLES"'; }
+[ "$(cassign hybrid 'frontend-developer uiux-designer')" = 'frontend-developer uiux-designer code-reviewer' ] || fail '⑦ 하이브리드 code-reviewer 배정 없음'
+[ "$(cassign hybrid '')" = 'code-reviewer' ] || fail '⑦ 빈 배정에서 code-reviewer 없음'
+[ "$(cassign hybrid 'code-reviewer')" = 'code-reviewer' ] || fail '⑦ 중복 배정'
+[ "$(cassign hybrid '*')" = '*' ] || fail '⑦ 전체 배정을 바꿈'
+[ "$(cassign six 'frontend-developer uiux-designer')" = 'frontend-developer uiux-designer' ] || fail '⑦ 6인 구성 배정이 바뀜'
+grep -q '^model = "gpt-6.3-astra"$' "$repo_dir/team/hybrid/agents/codex/hybrid-design-qa.toml" || fail '⑦ Design QA 모델이 Astra가 아님'
 echo 'PASS: hybrid_guard_test'

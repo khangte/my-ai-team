@@ -1030,8 +1030,9 @@ for mode in six hybrid; do
     printf '%s\n' "$screen_ready" > "$screen_file"
     start_claude_in_pane s:0.1 claude-x dev high >/dev/null || fail "$mode Claude 기동 실패"
     got="$(guard_hooks "$RUNTIME_DIR/dev.settings.json")"
-    want=0; [ "$mode" = six ] || want='1 Bash'
+    want=0; [ "$mode" = six ] || want='2 Bash Agent|Task'
     [ "$got" = "$want" ] || fail "$mode Claude 자식 차단 훅: $got"
+    want=0; [ "$mode" = six ] || want='1 Bash'
     core_line="$(head -1 "$repo_dir/lib/team-core.md")"
     if [ "$mode" = hybrid ]; then grep -q HYBRID-OVERLAY "$RUNTIME_DIR/dev.prompt.md" || fail '하이브리드 지침 없음'
         # 하이브리드 지침은 단독이다. 6인 역할 지침, 팀 핵심 지침, 인계 표를 붙이지 않는다.

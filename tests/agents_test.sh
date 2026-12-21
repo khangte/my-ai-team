@@ -154,4 +154,19 @@ copy_mode "$hp" six
 [ ! -e "$hp/.claude/agents/hybrid-architect.md" ] && [ ! -e "$hp/.codex/agents/hybrid-reviewer.toml" ] || fail '6인 구성 복귀 뒤 하이브리드 자식이 남음'
 [ "$(tail -1 "$hp/.claude/agents/hybrid-backend.md")" = mine ] || fail '사용자가 고친 하이브리드 정의를 지움'
 
+# 은퇴한 Claude UI 설계 자식(hybrid-ui-designer.md, UI 설계는 Codex 워커로 옮김)은 복사한 그대로일 때만 어느 방식에서든 지운다.
+for mode in hybrid six; do
+    rp="$test_dir/retired-$mode"; mkdir -p "$rp/.claude/agents" "$rp/.team"
+    printf -- '---\nname: hybrid-ui-designer\n---\nold\n' > "$rp/.claude/agents/hybrid-ui-designer.md"
+    echo "hybrid-ui-designer.md $(sha256sum < "$rp/.claude/agents/hybrid-ui-designer.md" | cut -d' ' -f1)" > "$rp/.team/agents-claude.owned"
+    copy_mode "$rp" "$mode"
+    [ ! -e "$rp/.claude/agents/hybrid-ui-designer.md" ] || fail "$mode에서 은퇴한 hybrid-ui-designer 복사본이 남음"
+    printf 'mine\n' > "$rp/.claude/agents/hybrid-ui-designer.md"
+    copy_mode "$rp" "$mode"
+    [ -f "$rp/.claude/agents/hybrid-ui-designer.md" ] || fail "$mode에서 사용자 hybrid-ui-designer를 지움"
+done
+[ -f "$test_dir/retired-hybrid/.claude/agents/hybrid-frontend.md" ] && grep -qx 'model: claude-sonnet-5-5' "$test_dir/retired-hybrid/.claude/agents/hybrid-frontend.md" \
+    || fail 'hybrid에서 Sonnet 고정 hybrid-frontend 복사 안 됨'
+[ -f "$test_dir/retired-hybrid/.codex/agents/hybrid-design-qa.toml" ] || fail 'hybrid에서 Codex hybrid-design-qa 복사 안 됨'
+
 echo 'agents tests passed'

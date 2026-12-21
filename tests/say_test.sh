@@ -593,6 +593,12 @@ done
 [ "$(grep -c '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl")" -ge 3 ] && ! grep '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl" | grep -q '"owner"' || { echo "⑲ 경로 섞인 Owner의 앞부분이 남음: $(grep H12 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
 FAKE_TMUX_STATE='$7:%95' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H13. Result: changes-requested. Owner: hybrid-backend' 2>/dev/null
 grep -q '"task": "H13".*"owner": "hybrid-backend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 끝에 온 Owner 손실: $(grep H13 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+# 직접 구현 경로의 지적 작성자는 team-lead다. 반려와 수정 모두 team-lead로 센다.
+FAKE_TMUX_STATE='$7:%96' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H14. Result: changes-requested. Owner: F1=team-lead. Items: F1 x' 2>/dev/null
+FAKE_TMUX_STATE='$7:%97' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H14. Result: changes-requested. Owner: F1=team-lead. Items: F1 x' 2>/dev/null
+tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H14)"
+grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" || { echo "직접 구현 Owner 집계: $tasks"; exit 1; }
+grep -q '"task": "H14".*"owner": "F1=team-lead"' "$SAY_BUSY_DIR/events.jsonl" || { echo "직접 구현 Owner 손실: $(grep H14 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
 unset FAKE_SERVER_GEN
 
 echo 'say generation tests passed'

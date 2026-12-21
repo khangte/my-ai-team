@@ -1,7 +1,7 @@
 """하이브리드 구성의 자식 에이전트가 부모를 건너뛰는 명령을 쓰지 못하게 막는 PreToolUse 훅.
 
 Claude Code와 Codex는 자식의 도구 호출에만 agent_id를 붙인다(부모 호출에는 없다). 자식이면
-파인 간 전송(say, tmux), 판정 기록(snapshot start/record/hold/release), 커밋과 push를 거부한다.
+파인 간 전송(say, tmux), Codex 워커 실행(codex-worker), 판정 기록(snapshot start/record/hold/release), 커밋과 push를 거부한다.
 결과는 부모에게 돌려주고, 전송과 판정은 부모가 한다. 거부는 종료 코드 2와 stderr 사유로 알린다(두 CLI 공통).
 """
 
@@ -48,6 +48,8 @@ def blocked(words):
     name = os.path.basename(words[0])
     if name in ("say", "tmux"):
         return f"파인 간 전송과 tmux 조작({name})은 부모만 한다"
+    if name == "codex-worker":
+        return "Codex 워커 실행은 부모(team-lead)만 한다"
     if name == "snapshot" and len(words) > 1 and words[1] in ("start", "record", "hold", "release"):
         return "판정 기록은 부모만 한다"
     if name == "git":
@@ -60,11 +62,33 @@ def blocked(words):
     return None
 
 
+# 모델을 고정한 Claude 자식. 사용자가 정한 모델이라 Agent 호출의 model 인자나 CLAUDE_CODE_SUBAGENT_MODEL로 바꾸지 못한다.
+PINNED = {"hybrid-frontend": "claude-sonnet-5-5"}
+
+
+def pinned_model_violation(event):
+    tool_input = event.get("tool_input") or {}
+    pinned = PINNED.get(tool_input.get("subagent_type"))
+    if event.get("tool_name") not in ("Agent", "Task") or not pinned:
+        return None
+    if tool_input.get("model") not in (None, "", pinned):
+        return f"model 인자({tool_input['model']})를 빼고 호출한다"
+    override = os.environ.get("CLAUDE_CODE_SUBAGENT_MODEL")
+    if override and override != pinned:
+        return f"CLAUDE_CODE_SUBAGENT_MODEL={override}가 고정 모델을 덮는다"
+    return None
+
+
 def main():
     try:
         event = json.load(sys.stdin)
     except ValueError:
         return 0
+    reason = pinned_model_violation(event)
+    if reason:
+        subagent = event["tool_input"]["subagent_type"]
+        print(f"{subagent}는 {PINNED[subagent]} 고정이다: {reason}", file=sys.stderr)
+        return 2
     if not event.get("agent_id"):
         return 0
     command = (event.get("tool_input") or {}).get("command")
