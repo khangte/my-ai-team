@@ -53,6 +53,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 - 작업 흐름: (architect 계획) → uiux-designer 명세 → frontend-developer 구현 → uiux-designer 화면 검수 → code-reviewer 리뷰 → team-lead 커밋
 - 사용자 대화, 커밋은 0번 파인(첫 행 역할)만 한다.
+- 기본은 위 6인 구성이다. 두 파인 하이브리드(Claude team-lead + Codex code-reviewer, 나머지 역할은 자식 에이전트)는 `MODE=hybrid` 선택형 시범 구성이다 [하이브리드 팀](docs/guides/hybrid-team.md)
 
 ### 서브에이전트
 
@@ -133,6 +134,10 @@ tmux kill-session -t team1                    # 종료
 | `./bin/team tasks [Task_ID]` | Task별 인계 수, 전체 경과 시간, 지적 ID별 수정요청 횟수 |
 | `./bin/say --status <파인\|역할>` | 대기 건수, 정체 원인과 경과 시간, 가장 오래된 요청 ID와 적재 시각 |
 | `./bin/snapshot id\|record\|verify\|status` | 판정을 검증한 변경본 식별자에 묶고 스테이징, 커밋과 대조 [승인 스냅샷과 실행기](docs/guides/approval-snapshot.md) |
+| `./bin/snapshot start\|hold\|release` | 작업 유형별 필수 단계 고정, 보류와 재개 지점 기록, 사용자 결정 뒤 보류 해제 |
+| `./bin/snapshot checks` | 같은 변경본에 이미 기록된 검사 결과 조회(`record --reuse-checks`로 재사용) |
+| `./bin/team usage <Task_ID>` | Task 구간의 Claude, Codex 사용량을 부모와 자식으로 나눠 표시, `start --budget` 대비 경고 |
+| `bench/hybrid-compare.sh` | 기존 팀과 하이브리드를 격리 복제본, 비공개 tmux에서 교차 실행해 비교 [하이브리드 팀](docs/guides/hybrid-team.md) |
 | `./bin/runner run\|status` | 고정 변경본에서 검사 명령을 격리 실행하는 선택 사용 파일럿 |
 
 ### 패널 간 메시지

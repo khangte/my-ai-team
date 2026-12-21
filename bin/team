@@ -4,13 +4,13 @@ set -eo pipefail
 usage() {
     echo '사용법: team doctor [프로젝트_경로] | team status [--watch] [프로젝트_경로]'
     echo '        team failures [프로젝트_경로] | team retry <실패_ID> [프로젝트_경로]'
-    echo '        team tasks [Task_ID] [프로젝트_경로]'
+    echo '        team tasks [Task_ID] [프로젝트_경로] | team usage <Task_ID> [프로젝트_경로]'
     echo '        team restart-role <역할> [claude-*|gpt-* 모델] [프로젝트_경로]'
 }
 
 case "${1:-}" in
     -h|--help) usage; exit 0 ;;
-    doctor|status|failures|retry|restart-role|tasks) action="$1"; shift ;;
+    doctor|status|failures|retry|restart-role|tasks|usage) action="$1"; shift ;;
     *) usage >&2; exit 2 ;;
 esac
 
@@ -18,6 +18,13 @@ if [ "$action" = retry ]; then
     failure_id="${1:-}"
     [[ "$failure_id" =~ ^[0-9a-f]{16}$ ]] || { usage >&2; exit 2; }
     shift
+fi
+
+if [ "$action" = usage ]; then
+    # Task 구간의 부모와 자식 사용량, 예산 경고. 세션이 없어도 원장과 대화 기록만 읽는다.
+    usage_task="${1:-}"
+    [[ "$usage_task" =~ ^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$ ]] || { usage >&2; exit 2; }
+    exec python3 -I "$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)/lib/team-usage.py" task "${2:-$PWD}" "$usage_task"
 fi
 
 if [ "$action" = restart-role ]; then

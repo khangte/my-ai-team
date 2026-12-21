@@ -15,7 +15,7 @@ load_functions plugin_skill_set provider_plugin_roles provider_plugin_needed cla
     prepare_codex_skill_sources codex_role_matches write_codex_role_plugins \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
     link_owned_skill say_state_exports stop_hook_cmd_for_role write_codex_role_agents resolve_role_file shell_quote \
-    start_claude_in_pane role_in role_prompt_content handoff_rows fence_strip merge_team_md _merge_team_md_src ensure_playwright_browser role_path
+    child_guard_cmd start_claude_in_pane role_in role_prompt_content handoff_rows fence_strip merge_team_md _merge_team_md_src ensure_playwright_browser role_path
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
@@ -451,6 +451,22 @@ grep -q 'Down' "$keys_file" || fail 'No, exit 기본 선택에서 Down 누락'
 unset after_enter
 
 : > "$keys_file"
+# Claude 2.1.353 저장소 신뢰 대화상자
+printf ' Trust this repository?\n ❯ No, exit\n   Yes, I trust this repository\n' > "$screen_file"
+after_enter='  ? for shortcuts'
+wait_claude_ready pane 5 || fail '저장소 신뢰 대화상자 처리 실패'
+grep -q 'Down' "$keys_file" || fail '저장소 신뢰 대화상자에서 Down 누락'
+unset after_enter
+
+: > "$keys_file"
+# 실측 화면(2026-12-21 비교 실행): 대문자 제목만 있고 낮은 파인이라 Yes 줄이 잘렸다
+printf ' Trust this repository?\n /tmp/p/project\n Files here can run code without asking. Learn more\n ❯ No, exit\n' > "$screen_file"
+after_enter='  ? for shortcuts'
+wait_claude_ready pane 5 || fail '대문자 저장소 신뢰 대화상자(Yes 줄 잘림) 처리 실패'
+grep -q 'Down' "$keys_file" || fail '대문자 저장소 신뢰 대화상자에서 Down 누락'
+unset after_enter
+
+: > "$keys_file"
 printf ' ❯ Yes, I trust this folder\n   No, exit\n' > "$screen_file"
 after_enter='  ? for shortcuts'
 wait_claude_ready pane 5 || fail 'Yes 기본 선택 처리 실패'
@@ -713,6 +729,8 @@ tmux() {
                 *" Enter")
                     case "$(cat "$st.phase")" in
                         trust)
+                            # 그려진 직후 Enter를 받지 못하는 대화상자: 첫 Enter는 무시된다.
+                            if [ -n "${sticky_trust:-}" ] && [ ! -e "$st.sticky" ]; then touch "$st.sticky"; return 0; fi
                             touch "$st.trust_accepted"
                             if [ -n "${preserve_hooks:-}" ]; then
                                 printf '› /hooks  view and manage lifecycle hooks\n› /hooks\n' > "$screen_file"
@@ -725,7 +743,11 @@ tmux() {
                         *) echo "enter_early:$(cat "$st.phase")" >> "$st.bad" ;;
                     esac ;;
                 *"-l t") [ "$(cat "$st.phase")" = menu ] && touch "$st.trusted" || echo "t_early:$(cat "$st.phase")" >> "$st.bad" ;;
-                *" Escape") printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase" ;;
+                *" Escape")
+                    if [ -n "${post_hooks_trust:-}" ] && [ ! -e "$st.trust_accepted" ]; then
+                        # 훅 메뉴를 닫은 뒤에야 폴더 신뢰 대화상자가 뜬다(실측 하이브리드 code-reviewer)
+                        printf '  Trust this folder? Codex can read, edit, and run files here\n› 1. Trust and continue\n  2. Back to Agent Command Center\n' > "$screen_file"; echo trust > "$st.phase"
+                    else printf 'Ask Codex to do anything\n' > "$screen_file"; echo ready > "$st.phase"; fi ;;
             esac ;;
     esac
 }
@@ -754,6 +776,18 @@ late_trust=1 run_stateful || fail '늦게 뜬 폴더 신뢰 대화상자 처리 
 late_trust=1 preserve_hooks=1 run_stateful || fail '신뢰 이후 입력창에 남은 /hooks 처리 실패'
 [ -e "$st.trust_accepted" ] && [ -e "$st.trusted" ] || fail '남아 있던 /hooks 메뉴 처리 누락'
 [ ! -e "$st.bad" ] || fail "남아 있던 /hooks 처리 중 키 오류: $(cat "$st.bad")"
+
+# 훅 메뉴 처리 뒤 늦게 뜬 폴더 신뢰 대화상자도 같은 기동 흐름에서 수락하고 입력 화면 복귀로 끝난다.
+post_hooks_trust=1 run_stateful || fail "훅 처리 뒤 폴더 신뢰 대화상자 처리 실패: $(cat "$st.err")"
+[ -e "$st.trusted" ] && [ -e "$st.trust_accepted" ] || fail '훅 처리 뒤 폴더 신뢰 미수락'
+[ ! -e "$st.bad" ] || fail "훅 처리 뒤 신뢰 대화상자 키 오류: $(cat "$st.bad")"
+[ "$(cat "$st.phase")" = ready ] || fail "훅 처리 뒤 입력 화면 복귀 안 됨: $(cat "$st.phase")"
+[ ! -s "$st.err" ] || fail "훅 처리 뒤 신뢰 수락에 경고 출력: $(cat "$st.err")"
+
+# 첫 Enter를 받지 못한 신뢰 대화상자는 다시 수락한다(실측: 수락 뒤에도 같은 대화상자가 남음).
+sticky_trust=1 late_trust=1 run_stateful || fail "Enter를 놓친 폴더 신뢰 대화상자 처리 실패: $(cat "$st.err")"
+[ -e "$st.trust_accepted" ] && [ -e "$st.trusted" ] || fail '재수락 뒤 훅 신뢰 누락'
+[ ! -e "$st.bad" ] || fail "재수락 중 키 오류: $(cat "$st.bad")"
 
 if menu_never=1 run_stateful; then fail '메뉴 미개방이 기동 성공으로 처리됨'; fi
 [ ! -e "$st.trusted" ] || fail '메뉴가 안 열렸는데 t 전송'
@@ -985,6 +1019,47 @@ c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
     err="$(PATH="$test_dir/guard2:$repo_dir/bin/guard:$test_dir/tools" "$tmo" 10 "$repo_dir/bin/guard/git" status 2>&1 >/dev/null)" || rc=$?
     [ "$rc" = 127 ] || fail "실제 git이 없을 때 종료 코드 $rc (127 기대)"
     expect_in 'git을 찾을 수 없음' "$err"
+)
+
+# ── 하이브리드(MODE=hybrid): 자식 차단 훅과 역할 지침 덧붙임은 그 구성에서만 생긴다 ──
+load_functions write_codex_role_agents   # 위에서 대역으로 바꾼 함수를 원본으로 되돌린다
+mkdir -p "$TEAM_DIR/hybrid"; printf 'HYBRID-OVERLAY\n' > "$TEAM_DIR/hybrid/dev.md"
+guard_hooks() { python3 -I -c 'import json,sys; h=json.load(open(sys.argv[1]))["hooks"]["PreToolUse"]; g=[e.get("matcher","-") for e in h if any("child-guard" in x["command"] for x in e["hooks"])]; print(len(g), *g)' "$1"; }
+for mode in six hybrid; do
+    TEAM_MODE="$mode"
+    printf '%s\n' "$screen_ready" > "$screen_file"
+    start_claude_in_pane s:0.1 claude-x dev high >/dev/null || fail "$mode Claude 기동 실패"
+    got="$(guard_hooks "$RUNTIME_DIR/dev.settings.json")"
+    want=0; [ "$mode" = six ] || want='1 Bash'
+    [ "$got" = "$want" ] || fail "$mode Claude 자식 차단 훅: $got"
+    core_line="$(head -1 "$repo_dir/lib/team-core.md")"
+    if [ "$mode" = hybrid ]; then grep -q HYBRID-OVERLAY "$RUNTIME_DIR/dev.prompt.md" || fail '하이브리드 지침 없음'
+        # 하이브리드 지침은 단독이다. 6인 역할 지침, 팀 핵심 지침, 인계 표를 붙이지 않는다.
+        ! grep -qxF -e "$core_line" -e '# role' -e '## 인계 (자동 생성)' "$RUNTIME_DIR/dev.prompt.md" || fail '하이브리드 지침에 6인 지침이 섞임'
+    else ! grep -q HYBRID-OVERLAY "$RUNTIME_DIR/dev.prompt.md" || fail '6인 구성에 하이브리드 지침이 붙음'
+        grep -qxF -e "$core_line" "$RUNTIME_DIR/dev.prompt.md" || fail '6인 구성에 팀 핵심 지침 없음'; fi
+    rm -rf "$TEAM_SKILLS_ROOT/hyb-$mode"
+    write_codex_role_agents dev "$TEAM_SKILLS_ROOT/hyb-$mode" 0.1 key 2>/dev/null
+    got="$(guard_hooks "$TEAM_SKILLS_ROOT/hyb-$mode/.codex/hooks.json")"
+    [ "$got" = "$want" ] || fail "$mode Codex 자식 차단 훅: $got"
+done
+TEAM_MODE=six
+
+# 하이브리드 team-lead 스킬은 리드, 설계, 구현 역할 스킬의 합집합이고, 자식 정의의 skills:는 모두 그 안에 있다
+load_functions merge_hybrid_lead_skills
+(
+    source "$repo_dir/team/config.claude.sh"
+    merge_hybrid_lead_skills; merge_hybrid_lead_skills   # 두 번 불러도 중복이 생기지 않는다
+    lead=" ${CLAUDE_SUPERPOWERS_SKILL_SETS[team-lead]} "
+    for r in team-lead architect backend-developer frontend-developer; do
+        for sk in ${CLAUDE_SUPERPOWERS_SKILL_SETS[$r]}; do [[ "$lead" == *" $sk "* ]] || fail "하이브리드 리드 스킬에 $sk 없음"; done
+    done
+    [ "$(tr ' ' '\n' <<<"$lead" | sed '/^$/d' | sort | uniq -d)" = "" ] || fail "하이브리드 리드 스킬 중복: $lead"
+    for f in "$repo_dir"/team/hybrid/agents/claude/*.md; do
+        list="$(sed -n 's/^skills: \[\(.*\)\]$/\1/p' "$f" | tr -d ',')"
+        for sk in $list; do [[ "$lead" == *" $sk "* ]] || fail "$(basename "$f") skills:의 $sk가 리드 cwd에 없음"; done
+    done
+    grep -q '^skills: \[writing-plans\]$' "$repo_dir/team/hybrid/agents/claude/hybrid-architect.md" || fail '설계 자식 skills: 없음'
 )
 
 printf 'setup-team 플러그인·재사용·기동 대기 테스트 통과\n'

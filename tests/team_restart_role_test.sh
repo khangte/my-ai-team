@@ -115,6 +115,12 @@ grep -q 'gpt-6.2-sol' "$t/other/team/members.conf" || fail "거부된 재기동�
 # 설정을 바꾼 뒤 setup-team.sh가 실패하면(로그인 확인 실패) 설정을 원래대로 되돌린다.
 out="$(STUB_AUTH_FAIL=1 run_team restart-role architect claude-sonnet-5-5 "$p")" && fail "로그인 실패인데 재기동이 성공함"
 grep -q '되돌렸습니다' <<< "$out" || fail "설정 복원 안내 없음: $out"
+# 실행 중 세션의 방식(@team_mode)과 지금 구성의 방식이 다르면 한 파인만 바꾸지 않는다(훅, 지침, 자식 정의 어긋남 방지).
+tmux set-option -t rr-test @team_mode hybrid
+out="$(run_team restart-role architect claude-sonnet-5-5 "$p")" && fail "방식이 다른 세션의 역할 재기동이 거부되지 않음"
+grep -q 'hybrid 방식인데 지금 구성은 six 방식' <<< "$out" || fail "방식 불일치 안내 없음: $out"
+[ "$(cat "$p/team/members.conf")" = "$conf_before" ] || fail "방식 불일치 거부가 설정을 바꿈"
+tmux set-option -u -t rr-test @team_mode
 # 자기 파인은 교체하지 않는다(교체하면 실행 중인 재기동 스크립트도 죽는다).
 self_pane="$(tmux display-message -p -t rr-test:0.1 '#{pane_id}')"
 out="$(TMUX_PANE="$self_pane" run_team restart-role architect claude-sonnet-5-5 "$p")" && fail "자기 파인 재기동이 거부되지 않음"

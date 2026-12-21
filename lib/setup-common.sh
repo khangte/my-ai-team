@@ -50,6 +50,7 @@ load_team_members() {
     local file="$1" line role model effort agent n=0
     [ -f "$file" ] || { echo "❌ 팀 구성 파일이 없습니다: $file" >&2; return 2; }
     SESSION=""
+    TEAM_MODE=six
     MEMBER_NAMES=()
     MEMBER_AGENTS=()
     SPEC_MEMBER_MODELS=()
@@ -63,6 +64,10 @@ load_team_members() {
         case "$line" in
             ''|'#'*) continue ;;
             SESSION=*) SESSION="${line#SESSION=}"; continue ;;
+            MODE=*)
+                TEAM_MODE="${line#MODE=}"
+                case "$TEAM_MODE" in six|hybrid) ;; *) echo "❌ MODE 오류: '$TEAM_MODE' (six 또는 hybrid: $file:$n)" >&2; return 2 ;; esac
+                continue ;;
         esac
         IFS='|' read -r role model effort <<< "$line"
         if [ "${line//[^|]/}" != "||" ] || [ -z "$role" ]; then
@@ -84,6 +89,11 @@ load_team_members() {
         SPEC_MEMBER_MODELS+=("$model")
         SPEC_MEMBER_REASONING_EFFORTS+=("$effort")
     done < "$file"
+    # 하이브리드는 Claude team-lead(0번)와 Codex code-reviewer(1번) 두 파인만 둔다. 나머지 역할은 각 파인의 자식이 맡는다.
+    if [ "$TEAM_MODE" = hybrid ] && [ "${MEMBER_NAMES[*]}|${MEMBER_AGENTS[*]}" != "team-lead code-reviewer|claude codex" ]; then
+        echo "❌ MODE=hybrid는 team-lead|claude-*와 code-reviewer|gpt-* 두 줄만 이 순서로 둔다 ($file)" >&2
+        return 2
+    fi
 }
 
 setup_load_team() {

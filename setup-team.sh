@@ -133,6 +133,25 @@ for agent in "${!USED_AGENTS[@]}"; do
     fi
 done
 
+# 하이브리드 team-lead는 화면 증거를 web-qa 자식으로 모은다. tools를 명시한 설계, 구현 자식에는 Playwright가 노출되지 않는다.
+if [ "$TEAM_MODE" = hybrid ] && [ -n "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]+x}" ] &&
+    [[ " ${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]} " != *" team-lead "* ]] &&
+    [ "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]}" != "*" ]; then
+    CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]+=" team-lead"
+fi
+
+merge_hybrid_lead_skills() {
+    # 하이브리드 자식은 부모 파인 cwd의 스킬만 쓴다. 자식 정의의 skills: 목록이 가리키는 설계, 구현 스킬을 team-lead에 모아 둔다.
+    local merged=" ${CLAUDE_SUPERPOWERS_SKILL_SETS[team-lead]:-} " r sk
+    for r in architect backend-developer frontend-developer; do
+        for sk in ${CLAUDE_SUPERPOWERS_SKILL_SETS[$r]:-}; do
+            [[ "$merged" == *" $sk "* ]] || merged+="$sk "
+        done
+    done
+    merged="${merged# }"; CLAUDE_SUPERPOWERS_SKILL_SETS[team-lead]="${merged% }"
+}
+[ "$TEAM_MODE" != hybrid ] || merge_hybrid_lead_skills
+
 # ── 유틸: 파인에 패턴이 나타날 때까지 대기 ──────────────────
 wait_for_pane() {
     # 파인에 지정 패턴이 나타날 때까지 기다린다.
@@ -146,13 +165,14 @@ wait_for_pane() {
 
 # ── 유틸: Claude 준비 완료까지 대화상자 응답 + 대기 ─────────
 wait_claude_ready() {
-    # 폴더 신뢰·약관·외부 CLAUDE.md import 대화상자에 응답하며 입력 화면이 뜰 때까지 기다린다.
+    # 폴더와 저장소 신뢰, 약관, 외부 CLAUDE.md import 대화상자에 응답하며 입력 화면이 뜰 때까지 기다린다.
     # 이미 처리된 대화상자는 기다리지 않고, 시간 초과면 1을 반환한다.
     local pane="$1" timeout="${2:-60}" waited=0 screen
     while [ "$waited" -lt "$timeout" ]; do
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
         # 낮은 pane에선 대화상자 제목이 잘리므로 선택지 문구로 판별한다.
-        if grep -q "trust this folder\|I accept\|disable external imports" <<< "$screen"; then
+        # Claude 2.1.353은 "Trust this repository?"처럼 대문자로 시작하고, 낮은 파인에서는 Yes 줄이 잘린다.
+        if grep -qi "trust this folder\|trust this repository\|I accept\|disable external imports" <<< "$screen"; then
             # 선택 표시(❯) 줄이 이미 Yes면 Enter만, 아니면(No·exit가 기본인 화면) Down 후 Enter.
             if ! grep '❯' <<< "$screen" | grep -q "Yes"; then
                 tmux send-keys -t "$pane" Down
@@ -522,17 +542,29 @@ handoff_rows() {
         }' "$1"
 }
 
+child_guard_cmd() {
+    # 하이브리드 구성에서만 자식 차단 훅 명령을 출력한다. 6인 구성은 빈 값이라 훅을 추가하지 않는다.
+    [ "${TEAM_MODE:-six}" = hybrid ] || return 0
+    shell_quote "$BIN_DIR/child-guard"
+}
+
 role_prompt_content() {
     # 사용법: role_prompt_content <역할 지침 파일> <역할> <작업 디렉터리>
     # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 team-lead 팀원 표를 붙여 출력한다.
     local file="$1" role="$2" work_dir="$3" content m names=("${MEMBER_NAMES[@]}")
     # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
     [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
-    content="$(cat "$file")"
-    # 모든 역할에 팀 핵심 지침(공통 규칙·통신)을 붙인다. 저장소 원본만 읽으므로 프로젝트가 덮어쓸 수 없다.
-    local core="$SCRIPT_DIR/lib/team-core.md"
-    if [ -f "$core" ]; then content+=$'\n\n'"$(cat "$core")"
-    else echo -e "${RED}⚠️  lib/team-core.md 없음 → 팀 공통 지침 없이 실행됩니다${NC}" >&2; fi
+    # 하이브리드 구성은 두 파인 전용 지침 하나만 쓴다. 6인 역할 지침, 팀 핵심 지침, 인계 표, 팀원 표는 붙이지 않는다.
+    local standalone=""
+    if [ "${TEAM_MODE:-six}" = hybrid ] && [ -f "$TEAM_DIR/hybrid/$role.md" ]; then
+        standalone=1; content="$(cat "$TEAM_DIR/hybrid/$role.md")"
+    else
+        content="$(cat "$file")"
+        # 모든 역할에 팀 핵심 지침(공통 규칙과 통신)을 붙인다. 저장소 원본만 읽으므로 프로젝트가 덮어쓸 수 없다.
+        local core="$SCRIPT_DIR/lib/team-core.md"
+        if [ -f "$core" ]; then content+=$'\n\n'"$(cat "$core")"
+        else echo -e "${RED}⚠️  lib/team-core.md 없음 → 팀 공통 지침 없이 실행됩니다${NC}" >&2; fi
+    fi
     # 역할 디렉터리를 작업 대상으로 오인하지 않도록 프로젝트 루트를 알린다.
     if [ "$work_dir" != "$PROJECT_DIR" ]; then
         content+=$'\n\n'"## 작업 경로
@@ -542,6 +574,7 @@ role_prompt_content() {
 그 경로를 기준으로 하고, 셸 작업이 필요하면 먼저 \`cd $(shell_quote "$PROJECT_DIR")\` 한다."
     fi
     # 공통 인계 표에서 현재 팀에 해당하는 행만 골라 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
+    [ -z "$standalone" ] || { printf '%s' "$content"; return 0; }
     local handoffs="$PROJECT_DIR/team/handoffs.md"
     [ -f "$handoffs" ] || handoffs="$TEAM_DIR/handoffs.md"
     if [ -f "$handoffs" ]; then
@@ -618,7 +651,7 @@ start_claude_in_pane() {
     local settings_file="$RUNTIME_DIR/${role}.settings.json"
     SETTINGS_ROLE="$role" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
     SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" SETTINGS_PLAYWRIGHT="$playwright" \
-    SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" \
+    SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" SETTINGS_CHILD_GUARD="$(child_guard_cmd)" \
         python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
 import json
 import os
@@ -648,6 +681,9 @@ settings = {
         "StopFailure": [hook(env["SETTINGS_STOP_CMD"])],
         },
     }
+# 하이브리드 자식(agent_id가 있는 호출)의 파인 간 전송, 판정 기록, 커밋을 막는다.
+if env["SETTINGS_CHILD_GUARD"]:
+    settings["hooks"]["PreToolUse"].append(hook(env["SETTINGS_CHILD_GUARD"], "Bash"))
 if env["SETTINGS_PLAYWRIGHT"]:
     settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
     settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
@@ -735,7 +771,7 @@ write_codex_role_agents() {
         HOOKS_BUSY_CLEAR="$BUSY_CLEAR_CMD" \
         HOOKS_RECEIPT_CMD="$RECEIPT_CMD" \
         HOOKS_INTERRUPT_CMD="$BUSY_CLEAR_CMD; $STOP_DRAIN_CMD" \
-        HOOKS_BUSY_START="$BUSY_START_CMD" \
+        HOOKS_BUSY_START="$BUSY_START_CMD" HOOKS_CHILD_GUARD="$(child_guard_cmd)" \
         python3 -I - <<'PY'
 import json
 import os
@@ -757,6 +793,8 @@ hooks = {
     # 사용자 중단은 Stop 없이 끝난다. 사용자가 파인 앞에 있으므로 미보고 신호 없이 busy만 풀고 큐를 흘린다.
     "Interrupt": [hook(env["HOOKS_INTERRUPT_CMD"])],
     }
+if env["HOOKS_CHILD_GUARD"]:
+    hooks["PreToolUse"].append(hook(env["HOOKS_CHILD_GUARD"], "Bash"))
 json.dump({"hooks": hooks}, sys.stdout)
 PY
 )"
@@ -814,7 +852,7 @@ start_codex_in_pane() {
     local ready_pattern='Ask Codex to do anything'
     local hooks_pattern='^[[:space:]]*› /hooks[[:space:]]*$'
     local menu_pattern='Lifecycle hooks from\|t trust all\|enter details · esc close'
-    local screen hooks_try
+    local screen hooks_try hooks_done=""
 
     if ! wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 30; then
         echo -e "${RED}⚠️  Codex 준비 화면을 확인하지 못했습니다 (30초 초과): $pane${NC}" >&2
@@ -823,17 +861,23 @@ start_codex_in_pane() {
     # Codex가 입력 화면을 먼저 그린 뒤 신뢰 대화상자를 띄울 수 있다.
     wait_for_pane "$pane" "$trust_pattern" 3 || true
 
-    for hooks_try in 1 2 3; do
+    for hooks_try in 1 2 3 4; do
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
         if grep -q "$trust_pattern" <<< "$screen"; then
             tmux send-keys -t "$pane" Enter || return 1
             # 신뢰 화면으로 전환되기 직전에 입력한 /hooks가 입력창에 남을 수 있다.
             if ! wait_for_pane "$pane" "$ready_pattern\|$hooks_pattern" 10; then
+                # 그려진 직후 대화상자가 Enter를 받지 못하면 같은 대화상자가 남는다. 다음 회차에 다시 수락한다.
+                grep -q "$trust_pattern" <<< "$(tmux capture-pane -t "$pane" -p 2>/dev/null)" && continue
                 echo -e "${RED}⚠️  Codex 폴더 신뢰 확인 후 입력창을 찾지 못했습니다: $pane${NC}" >&2
                 break
             fi
             screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
             grep -q "$trust_pattern" <<< "$screen" && continue
+            # 훅 신뢰를 마친 뒤 늦게 뜬 폴더 신뢰였으면 입력 화면 복귀로 끝난다.
+            if [ -n "$hooks_done" ] && grep -q "$ready_pattern" <<< "$screen" && ! grep -q "$menu_pattern" <<< "$screen"; then
+                return 0
+            fi
         fi
 
         # 설명이 붙은 자동완성 줄이 아니라 실제 입력줄에 /hooks가 있는지 확인한다.
@@ -855,9 +899,12 @@ start_codex_in_pane() {
         tmux send-keys -t "$pane" -l "t" || return 1
         sleep 1
         tmux send-keys -t "$pane" Escape || return 1
-        if wait_for_pane "$pane" "$ready_pattern" 3; then
+        hooks_done=1
+        if wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 3; then
             screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
-            if ! grep -q "$trust_pattern\|$menu_pattern" <<< "$screen"; then
+            # 훅 메뉴를 닫은 뒤 폴더 신뢰 대화상자가 늦게 뜨면 다음 회차에 같은 방식으로 수락한다.
+            grep -q "$trust_pattern" <<< "$screen" && continue
+            if ! grep -q "$menu_pattern" <<< "$screen"; then
                 return 0
             fi
         fi
@@ -991,6 +1038,13 @@ restart_role_pane() {
         echo -e "${RED}❌ '$RESTART_ROLE' 파인 안에서는 자기 자신을 재기동할 수 없습니다. 다른 파인이나 바깥 셸에서 실행하세요.${NC}" >&2
         return 1
     fi
+    # 실행 중 세션과 지금 구성의 방식(six, hybrid)이 다르면 한 파인만 바꿀 수 없다. 훅, 지침, 자식 정의가 어긋난다.
+    local session_mode
+    session_mode="$(tmux show-options -qv -t "=$SESSION:" @team_mode 2>/dev/null || true)"
+    if [ "${session_mode:-six}" != "$TEAM_MODE" ]; then
+        echo -e "${RED}❌ 세션 '$SESSION'은 ${session_mode:-six} 방식인데 지금 구성은 $TEAM_MODE 방식입니다. 역할 재기동 대신 setup-team.sh로 전체를 다시 기동하세요.${NC}" >&2
+        return 1
+    fi
     # 명령 없이 respawn하면 파인의 원래 명령을 다시 띄우므로 기동 때와 같은 기본 셸을 명시한다.
     tmux respawn-pane -k -t "$SESSION:0.$RESTART_PANE" "$(tmux show-options -gv default-shell)"
     tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @team_start_state starting
@@ -1034,8 +1088,9 @@ reset_generated_team_files
 mkdir -p "$RUNTIME_DIR"
 
 # 서브에이전트 정의(.claude/agents/*.md, .codex/agents/*.toml)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
-# 역할 재기동은 전체 설정이 아니므로 복사하지 않는다.
-if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
+# 역할 재기동은 전체 설정이 아니므로 복사하지 않는다. ai-setup 자체가 대상이면 기본 정의는 원본이 그 자리에 있으므로
+# 하이브리드 전용 자식만 복사한다.
+if [ -z "${RESTART_ROLE:-}" ]; then
     # 복사한 파일은 사용자 커밋에 섞이지 않도록 git 로컬 제외 목록에 올린다. 사용자 파일은 건드리지 않는다.
     git_exclude="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude 2>/dev/null || true)"
     [ -z "$git_exclude" ] || git_exclude="$(cd "$PROJECT_DIR" && realpath -m "$git_exclude")"
@@ -1050,7 +1105,11 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
         mkdir -p "$PROJECT_DIR/.$agent_provider/agents"
         # 복사본의 "이름 sha256" 기록. 기록과 같은(복사한 그대로인) 파일만 새 버전으로 갱신한다.
         agents_owned="$TEAM_SKILLS_ROOT/agents-$agent_provider.owned" agents_owned_new=""
-        for f in "$SCRIPT_DIR/.$agent_provider/agents/"*."$agent_ext"; do
+        agent_sources=()
+        [ "$PROJECT_DIR" = "$SCRIPT_DIR" ] || agent_sources=("$SCRIPT_DIR/.$agent_provider/agents/"*."$agent_ext")
+        # 하이브리드 전용 자식(설계자, 구현자, 검토자)은 그 구성에서만 배포한다.
+        [ "$TEAM_MODE" != hybrid ] || agent_sources+=("$TEAM_DIR/hybrid/agents/$agent_provider/"*."$agent_ext")
+        for f in "${agent_sources[@]}"; do
             [ -f "$f" ] || continue
             agent_file="$PROJECT_DIR/.$agent_provider/agents/${f##*/}"
             if [ -e "$agent_file" ] || [ -L "$agent_file" ]; then
@@ -1078,6 +1137,15 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
             grep -qxF "$old_agent $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
             rm -- "$old_agent_file"
         done
+        # 하이브리드에서 6인 구성으로 돌아오면 복사했던 하이브리드 자식 정의를 내용이 그대로일 때만 지운다.
+        if [ "$TEAM_MODE" != hybrid ]; then
+            for f in "$TEAM_DIR/hybrid/agents/$agent_provider/"*."$agent_ext"; do
+                old_agent_file="$PROJECT_DIR/.$agent_provider/agents/${f##*/}"
+                [ -f "$f" ] && [ -f "$old_agent_file" ] && [ ! -L "$old_agent_file" ] || continue
+                grep -qxF "${f##*/} $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
+                rm -- "$old_agent_file"
+            done
+        fi
         printf '%s' "$agents_owned_new" > "$agents_owned"
     done
 fi
@@ -1544,6 +1612,8 @@ create_team_session() {
 if [ -z "$RESTART_ROLE" ]; then
 create_team_session
 tmux set-option -t "$SESSION" @team_runtime_dir "$RUNTIME_DIR"
+# snapshot이 판정 권한과 필수 단계를 하이브리드 규칙으로 적용하는 근거다.
+tmux set-option -t "$SESSION" @team_mode "$TEAM_MODE"
 
 for ((i = 0; i < PANE_COUNT - 1; i++)); do
     tmux split-window -t "$SESSION:0.$i" -h

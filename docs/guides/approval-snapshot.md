@@ -19,12 +19,36 @@ snapshot record --task T-12 --stage review --role code-reviewer --expect sha256:
     --check "bash tests/say_test.sh=0" src/a.py tests/a_test.py
 ```
 
-- 기록 시점의 내용이 `--expect`와 다르면 기록하지 않는다. 검증 중에 바뀐 내용에 판정을 붙이지 않는다.
+- 기록 시점의 내용이 `--expect`와 다르면 판정으로 쓰지 않고 종료 코드 1을 낸다. 늦게 도착한 이전 변경본의 판정은 `superseded`로 원장에만 남기고 대조에서 뺀다.
+- 같은 단계, 변경본, 판정자, 상태의 재전송은 한 번만 반영한다. 같은 늦은 판정의 재전송도 한 번만 남긴다. 기록에는 판정자(`actor`, 실행한 tmux 파인의 `@role`), 파인 세대(`generation`, `pane_pid`), 회차(`round`, 같은 단계의 이전 반려 변경본 수 + 1)가 붙는다.
+- 판정자는 `TMUX_PANE` 파인의 `pane_pid`가 기록하는 프로세스의 조상일 때만 그 파인의 `@role`이다. 다른 파인 ID로 바꿔 실행하거나, 재기동 전 세대에서 남은 프로세스가 늦게 기록하면 판정자는 `-`다.
+- 같은 단계에서 반려(`fail`)된 변경본에는 그 뒤의 통과를 받지 않는다(이전 통과의 늦은 재전송 포함). 고친 새 변경본으로 다시 검증한다. 반려가 잘못이면 `hold` 뒤 사용자 결정으로 `release`한 다음에만 통과를 기록할 수 있다. `release` 뒤의 반려는 다시 통과를 막는다. 순서는 시각이 아니라 `release`가 남긴 원장 줄 수로 가르므로 같은 초 안이어도 같다.
+- `start`, `hold`, `release`, `record`는 작업별 잠금(`<task>.lock`, flock) 안에서 읽고 쓴다. `status`, `verify`, `checks`는 공유 잠금으로 읽어 진행 중인 기록이 끝난 뒤의 원장을 본다. 동시 `start`의 필수 단계는 합집합으로 남고, 동시 재전송은 한 줄만 남는다.
 - pass 판정에 종료 코드가 0이 아닌 `--check`가 있으면 기록하지 않는다. 수정요청은 `--status fail`로 기록한다.
+- 하이브리드 작업의 `review`, `doc-review` 통과에는 `--check`가 하나 이상 있어야 하고, `ui-review` 통과에는 화면 증거 `--evidence`가 있어야 한다. 증거는 호스트가 있는 http(s) URL이거나 실제로 있는 로컬 일반 파일(디렉터리 제외, 절대 경로, 또는 현재 위치나 저장소 루트 기준 상대 경로, `#조각` 허용)이다.
+- `snapshot checks --task T-12 <경로>`는 같은 변경본에 이미 기록된 검사(단계, 판정자, 명령, 종료 코드)를 보여 준다. `record --reuse-checks`는 같은 변경본의 `tests` 단계 검사를 `reused=<판정자>` 표시와 함께 이 판정에 붙인다. 같은 명령은 마지막 결과만 붙이므로 나중에 실패한 검사는 통과를 막는다. 재사용한 검사는 중복 참고 줄에서 뺀다.
 - 같은 변경본에서 같은 명령 결과가 이미 있으면 stderr에 참고 줄을 남긴다. 증거 재수집 계측에 쓴다.
 - 기록은 커밋되지 않도록 `git rev-parse --git-common-dir` 아래 `team-approvals/<task>.jsonl`에 덧붙인다.
 
 단계 이름은 `review`(code-reviewer), `ui-review`(uiux-designer), `criteria`(architect), `doc-review`(doc-verifier)를 쓴다. 인계 보고의 `Revision`에는 기록이 출력한 식별자를 적는다.
+
+## 작업 유형과 보류
+
+`snapshot start --task T-12 --kind <유형> [--budget <토큰>]`은 작업 유형별 필수 단계를 `team-approvals/<task>.task.json`에 고정한다. 다시 실행하면 단계를 더하기만 한다. `--budget`(1 이상)은 처음 준 값만 남고 `team usage T-12`가 이 값과 사용량을 비교한다.
+
+| 유형 | 필수 단계 |
+| --- | --- |
+| `investigation` | 없음 |
+| `small` | `review` |
+| `planned` | `criteria`, `review` |
+| `ui` | `ui-review`, `review` |
+| `ui-planned` | `criteria`, `ui-review`, `review` |
+| `doc` | `doc-review` |
+
+- verify는 고정된 필수 단계를 호출자가 빼도 함께 대조하고, 지정 누락(`필수 단계 지정 누락`) 자체를 실패로 보고한다.
+- 필수 단계는 `criteria`, `ui-review`, `review` 순서로 통과한다. 앞 단계가 같은 변경본으로 통과하기 전의 뒤 단계 통과는 기록하지 않는다. 유형을 나중에 늘려 앞 단계가 뒤에 기록됐으면 verify가 `통과보다 먼저 기록됨`으로 실패하고, 뒤 단계를 다시 기록해야 한다(이 재기록은 중복으로 버리지 않는다).
+- `snapshot hold --task T-12 --reason <원인> [--stage <단계>] [--resume <재개 지점>]`은 작업을 보류한다. 보류 중에는 verify가 실패한다. `snapshot release --task T-12 --reason <결정>`은 사용자 결정 뒤에만 쓴다. `status`가 유형, 필수 단계, 보류 사유와 재개 지점, 대조에서 뺀 늦은 판정 수를 보여 준다.
+- 하이브리드 작업(세션 옵션 `@team_mode=hybrid`)은 추가 규칙을 적용한다. 실행 파인이나 작업 기록 중 하나라도 hybrid면 하이브리드 작업이고, 6인 구성에서 시작한 작업을 하이브리드 파인이 이어받으면 기록을 hybrid로 올린다(내리지 않는다). `@team_mode`가 six, hybrid가 아니면 실패한다. `start` 없이는 기록과 verify가 실패한다. `start` 전의 `hold`는 작업 유형 기록이 아니다. `start`와 `release`는 team-lead 파인만, `hold`는 team-lead와 code-reviewer 파인만 한다. `review`, `ui-review`, `doc-review`는 code-reviewer 파인만, `criteria`는 team-lead 파인(설계 자식의 대조 결과)만 기록할 수 있다. 권한은 `--role` 문자열이 아니라 실행 파인의 `@role`로 정한다. 작업 전체에서 반려된 변경본이 셋이 되면(수정 왕복 두 번 뒤 다시 반려) 자동으로 보류한다. 6인 구성의 기존 동작은 바뀌지 않는다.
 
 ## 커밋 대조
 

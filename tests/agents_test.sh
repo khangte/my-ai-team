@@ -8,7 +8,9 @@ trap 'rm -rf "$test_dir"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 shopt -s nullglob
-agents=("$repo_dir"/.claude/agents/*.md)
+base_agents=("$repo_dir"/.claude/agents/*.md)
+hybrid_agents=("$repo_dir"/team/hybrid/agents/claude/*.md)
+agents=("${base_agents[@]}" "${hybrid_agents[@]}")
 [ "${#agents[@]}" -gt 0 ] || fail '서브에이전트 정의가 없음'
 for f in "${agents[@]}"; do
     stem="$(basename "$f" .md)"
@@ -22,7 +24,7 @@ for f in "${agents[@]}"; do
 done
 
 # Codex 서브에이전트(.codex/agents/*.toml): 필수 필드와 모델 지정을 확인한다.
-codex_agents=("$repo_dir"/.codex/agents/*.toml)
+codex_agents=("$repo_dir"/.codex/agents/*.toml "$repo_dir"/team/hybrid/agents/codex/*.toml)
 [ "${#codex_agents[@]}" -gt 0 ] || fail 'Codex 서브에이전트 정의가 없음'
 for f in "${codex_agents[@]}"; do
     stem="$(basename "$f" .toml)"
@@ -57,7 +59,8 @@ proj="$test_dir/proj"; mkdir -p "$proj/.claude/agents"; git -C "$proj" init -q
 echo own > "$proj/.claude/agents/researcher.md"
 copy "$proj"
 [ "$(cat "$proj/.claude/agents/researcher.md")" = own ] || fail '기존 파일을 덮어씀'
-for f in "${agents[@]}"; do [ -f "$proj/.claude/agents/$(basename "$f")" ] || fail "$(basename "$f") 복사 안 됨"; done
+for f in "${base_agents[@]}"; do [ -f "$proj/.claude/agents/$(basename "$f")" ] || fail "$(basename "$f") 복사 안 됨"; done
+for f in "${hybrid_agents[@]}"; do [ ! -e "$proj/.claude/agents/$(basename "$f")" ] || fail "6인 구성에 $(basename "$f") 복사됨"; done
 exclude="$proj/.git/info/exclude"
 ! grep -q 'researcher.md' "$exclude" || fail '기존 파일을 제외 목록에 올림'
 grep -qx '/.claude/agents/test-engineer.md' "$exclude" || fail '복사한 파일이 제외 목록에 없음'
@@ -65,7 +68,7 @@ copy "$proj"
 [ "$(grep -c 'test-engineer.md' "$exclude")" = 1 ] || fail '제외 목록에 중복 등록'
 
 # 복사한 그대로인 파일은 원본이 바뀌면 갱신하고, 사용자가 고친 파일은 그대로 둔다.
-src="$test_dir/src"; mkdir -p "$src/.claude/agents"; cp "${agents[@]}" "$src/.claude/agents/"
+src="$test_dir/src"; mkdir -p "$src/.claude/agents"; cp "${base_agents[@]}" "$src/.claude/agents/"
 copy_from() { mkdir -p "$1/.team"; SCRIPT_DIR="$src" PROJECT_DIR="$1" TEAM_SKILLS_ROOT="$1/.team" bash -ec 'declare -A USED_AGENTS=([claude]=1 [codex]=1); '"$block"; }
 up="$test_dir/up"; mkdir "$up"; copy_from "$up"
 echo edited >> "$up/.claude/agents/web-qa.md"
@@ -87,7 +90,7 @@ copy_from "$up"
 [ ! -e "$up/.claude/agents/test-runner.md" ] || fail '통합된 기존 정의가 남아 있음'
 [ "$(tail -1 "$up/.claude/agents/test-writer.md")" = edited ] || fail '사용자가 수정한 기존 정의를 지움'
 
-for f in "${codex_agents[@]}"; do [ -f "$proj/.codex/agents/$(basename "$f")" ] || fail "$(basename "$f") Codex 정의 복사 안 됨"; done
+for f in "$repo_dir"/.codex/agents/*.toml; do [ -f "$proj/.codex/agents/$(basename "$f")" ] || fail "$(basename "$f") Codex 정의 복사 안 됨"; done
 grep -qx "/.codex/agents/$(basename "${codex_agents[0]}")" "$exclude" || fail 'Codex 정의가 제외 목록에 없음'
 
 # Codex만 기동하는 프로젝트에서도 researcher 정의를 배포한다.
@@ -119,12 +122,36 @@ for link in .claude .claude/agents; do
     [ -f "$lp/.codex/agents/researcher.toml" ] || fail "$link symlink 때 Codex 복사까지 건너뜀"
 done
 
-# git이 아닌 프로젝트에서도 복사는 된다. ai-setup 자체에는 복사하지 않는다.
+# git이 아닌 프로젝트에서도 복사는 된다.
 mkdir "$test_dir/plain"; copy "$test_dir/plain"
 [ -f "$test_dir/plain/.claude/agents/researcher.md" ] || fail 'git 아닌 프로젝트에 복사 안 됨'
-before="$(ls -A "$repo_dir/.claude/agents")"; excl_before="$(cat "$repo_dir/.git/info/exclude" 2>/dev/null || true)"
-copy "$repo_dir"
-[ "$before" = "$(ls -A "$repo_dir/.claude/agents")" ] || fail '저장소 자체에 복사함'
-[ "$excl_before" = "$(cat "$repo_dir/.git/info/exclude" 2>/dev/null || true)" ] || fail '저장소 제외 목록을 바꿈'
+
+# ai-setup 자체가 대상이면(사본에서 시험) 기본 정의는 그대로 두고, 하이브리드 자식만 복사해 제외 목록에 올린다.
+self="$test_dir/self"; mkdir "$self"; cp -r "$repo_dir/.claude" "$repo_dir/.codex" "$repo_dir/team" "$self/"; git -C "$self" init -q
+self_copy() { mkdir -p "$self/.team"; TEAM_MODE="$1" TEAM_DIR="$self/team" SCRIPT_DIR="$self" PROJECT_DIR="$self" TEAM_SKILLS_ROOT="$self/.team" \
+    bash -ec 'declare -A USED_AGENTS=([claude]=1 [codex]=1); '"$block"; }
+before="$(ls -A "$self/.claude/agents")"
+self_copy six
+[ "$before" = "$(ls -A "$self/.claude/agents")" ] || fail '6인 구성에서 저장소 자체에 복사함'
+[ ! -s "$self/.git/info/exclude" ] || ! grep -q agents "$self/.git/info/exclude" || fail '6인 구성에서 저장소 제외 목록을 바꿈'
+self_copy hybrid
+for f in "${hybrid_agents[@]}"; do [ -f "$self/.claude/agents/$(basename "$f")" ] || fail "자체 대상 hybrid에서 $(basename "$f") 복사 안 됨"; done
+[ -f "$self/.codex/agents/hybrid-reviewer.toml" ] || fail '자체 대상 hybrid에서 Codex hybrid-reviewer 복사 안 됨'
+grep -qxF /.claude/agents/hybrid-backend.md "$self/.git/info/exclude" || fail '자체 대상 hybrid 복사본이 제외 목록에 없음'
+for f in "${base_agents[@]}"; do cmp -s "$f" "$self/.claude/agents/$(basename "$f")" || fail "자체 대상에서 기본 정의 $(basename "$f")가 바뀜"; done
+self_copy six
+[ ! -e "$self/.claude/agents/hybrid-backend.md" ] && [ ! -e "$self/.codex/agents/hybrid-reviewer.toml" ] || fail '자체 대상 6인 복귀 뒤 하이브리드 자식이 남음'
+[ "$before" = "$(ls -A "$self/.claude/agents")" ] || fail '자체 대상 6인 복귀 뒤 기본 정의 목록이 바뀜'
+
+# 하이브리드 전용 자식은 MODE=hybrid에서만 복사하고, 6인 구성으로 돌아오면 복사한 그대로인 것만 지운다.
+copy_mode() { mkdir -p "$1/.team"; TEAM_MODE="$2" TEAM_DIR="$repo_dir/team" SCRIPT_DIR="$repo_dir" PROJECT_DIR="$1" TEAM_SKILLS_ROOT="$1/.team" \
+    bash -ec 'declare -A USED_AGENTS=([claude]=1 [codex]=1); '"$block"; }
+hp="$test_dir/hybrid"; mkdir "$hp"; copy_mode "$hp" hybrid
+for f in "${hybrid_agents[@]}"; do [ -f "$hp/.claude/agents/$(basename "$f")" ] || fail "hybrid에서 $(basename "$f") 복사 안 됨"; done
+[ -f "$hp/.codex/agents/hybrid-reviewer.toml" ] || fail 'hybrid에서 Codex hybrid-reviewer 복사 안 됨'
+echo mine >> "$hp/.claude/agents/hybrid-backend.md"
+copy_mode "$hp" six
+[ ! -e "$hp/.claude/agents/hybrid-architect.md" ] && [ ! -e "$hp/.codex/agents/hybrid-reviewer.toml" ] || fail '6인 구성 복귀 뒤 하이브리드 자식이 남음'
+[ "$(tail -1 "$hp/.claude/agents/hybrid-backend.md")" = mine ] || fail '사용자가 고친 하이브리드 정의를 지움'
 
 echo 'agents tests passed'

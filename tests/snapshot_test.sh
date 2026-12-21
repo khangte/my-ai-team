@@ -40,7 +40,7 @@ dup="$(rec T-1 ui-review --role uiux-designer --evidence qa.md --check 'bash t.s
 [[ "$dup" == *'같은 명령 결과가 이미 있다'* ]] || fail "② 같은 변경본의 같은 명령 재실행을 표시하지 않음: $dup"
 snap verify --task T-1 --stage review --stage criteria --stage ui-review > /dev/null || fail '② 유효한 판정이 실패함'
 ledger="$(git rev-parse --git-common-dir)/team-approvals/T-1.jsonl"
-python3 -I -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); assert r["checks"]==[{"command":"bash t.sh","exit":0}] and r["role"]=="code-reviewer", r' "$ledger" \
+python3 -I -c 'import json,sys; r=[x for x in map(json.loads, open(sys.argv[1])) if not x.get("superseded")][0]; assert r["checks"]==[{"command":"bash t.sh","exit":0}] and r["role"]=="code-reviewer", r' "$ledger" \
     || fail '② 검사 명령과 결과가 기록되지 않음'
 [ -z "$(git status --porcelain --ignored | grep team-approvals || true)" ] || fail '② 판정 기록이 워킹트리에 남음'
 # 요구 단계는 명시해야 하고, 기록 없는 단계는 실패한다.

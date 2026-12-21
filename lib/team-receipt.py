@@ -20,6 +20,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import sys
 import time
 
@@ -180,9 +181,17 @@ elif action == "tasks":
         result = entry.get("result", "-")
         item["results"][result] = item["results"].get(result, 0) + 1
         # 교착 기준은 같은 지적과 같은 작성자 단위다. 같은 ID라도 작성자가 다르면 따로 센다.
+        # 하이브리드는 한 파인(team-lead)이 여러 자식의 결과를 통합하므로 owner(자식) 표시가 있으면 그 자식을 작성자로 본다.
         author = entry.get("to", "-") if result == "changes-requested" else entry.get("from", "-")
+        # owner는 "F1=자식,F2=자식" 또는 자식 하나다. 지적 ID가 아닌 키(경로 등)와 여러 자식의 나열은 지적별 작성자로 쓰지 않는다.
+        parts = [o for o in entry.get("owner", "").split(",") if o]
+        owners = {k: v for k, _, v in (o.partition("=") for o in parts) if re.fullmatch(r"F[0-9]+", k) and v}
+        bare = [o for o in parts if "=" not in o]
+        if len(bare) == 1:
+            owners["*"] = bare[0]
         for finding in filter(None, entry.get("findings", "").split(",")):
-            counts = item["findings"].setdefault(finding, {}).setdefault(author, {})
+            owner = owners.get(finding) or owners.get("*") or author
+            counts = item["findings"].setdefault(finding, {}).setdefault(owner, {})
             counts[result] = counts.get(result, 0) + 1
     for task, item in tasks.items():
         span = (datetime.datetime.fromisoformat(item["last"]) - datetime.datetime.fromisoformat(item["first"])).total_seconds()

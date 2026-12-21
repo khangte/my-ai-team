@@ -567,6 +567,32 @@ done
 tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" R9)"
 if grep -q '교착 기준 도달' <<< "$tasks"; then echo "⑱ 작성자별로 세지 않음: $tasks"; exit 1; fi
 grep -q '^  F1: 수정요청 2회' <<< "$tasks" && grep -q '^    frontend-developer: 수정요청 1회' <<< "$tasks" || { echo "⑱ 합계나 작성자 표시 없음: $tasks"; exit 1; }
+# ⑲ 하이브리드: 같은 파인(team-lead)에 온 지적도 Owner의 자식별로 교착 횟수를 센다.
+rm -f "$SAY_BUSY_DIR/_7__92"
+FAKE_TMUX_STATE='$7:%92' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H9. Result: changes-requested. Owner: F1=hybrid-backend,F2=hybrid-frontend. Items: F1 x; F2 y' 2>/dev/null
+grep -q '"owner": "F1=hybrid-backend,F2=hybrid-frontend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 원장에 owner 없음: $(tail -3 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H9 result=changes-requested findings=F1 from=code-reviewer to=team-lead owner=hybrid-frontend
+tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H9)"
+if grep -q '교착 기준 도달' <<< "$tasks"; then echo "⑲ 자식별로 세지 않음: $tasks"; exit 1; fi
+grep -q '^    hybrid-backend: 수정요청 1회' <<< "$tasks" && grep -q '^    hybrid-frontend: 수정요청 1회' <<< "$tasks" && grep -q '^  F2: 수정요청 1회' <<< "$tasks" \
+    || { echo "⑲ 자식별 표시 없음: $tasks"; exit 1; }
+python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H9 result=changes-requested findings=F1 from=code-reviewer to=team-lead owner=F1=hybrid-backend
+python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H9 | grep -q '^    hybrid-backend: 수정요청 2회, 수정 0회 (교착 기준 도달)' || { echo "⑲ 같은 자식의 교착 미검출"; exit 1; }
+# 쉼표 뒤 공백이 있어도 모든 지적의 자식을 남기고, 경로 나열이나 자식 여럿은 지적별 작성자로 쓰지 않는다.
+rm -f "$SAY_BUSY_DIR/_7__93"
+FAKE_TMUX_STATE='$7:%93' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H10. Result: changes-requested. Owner: F1=hybrid-backend, F2=hybrid-frontend. Items: F1 x; F2 y' 2>/dev/null
+grep -q '"task": "H10".*"owner": "F1=hybrid-backend,F2=hybrid-frontend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 공백 든 Owner 손실: $(grep H10 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H11 result=changes-requested findings=F1 from=code-reviewer to=team-lead owner=hybrid-backend=src/a.py
+python3 -I "$repo_dir/lib/team-receipt.py" event "$SAY_BUSY_DIR" "$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')" queued task=H11 result=changes-requested findings=F1 from=code-reviewer to=team-lead owner=hybrid-backend,hybrid-frontend
+tasks="$(python3 -I "$repo_dir/lib/team-receipt.py" tasks "$SAY_BUSY_DIR" H11)"
+grep -q '^  F1: 수정요청 2회, 수정 0회 (교착 기준 도달)' <<< "$tasks" && ! grep -q 'src/a.py' <<< "$tasks" || { echo "⑲ 모호한 Owner를 작성자로 씀: $tasks"; exit 1; }
+# 경로가 섞인 Owner(F3=src/a.py, src/a.py)는 앞부분(F3=src, src)만 잘라 작성자로 남기지 않는다. 이름 뒤 마침표로 끝나는 필드는 남긴다.
+for o in 'F3=src/a.py' 'src/a.py' 'F3=hybrid-backend/x'; do
+    FAKE_TMUX_STATE='$7:%94' "$repo_dir/bin/say" demo:0.1 "[code-reviewer] Task: H12. Result: changes-requested. Owner: $o. Items: F3 x" 2>/dev/null
+done
+[ "$(grep -c '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl")" -ge 3 ] && ! grep '"task": "H12"' "$SAY_BUSY_DIR/events.jsonl" | grep -q '"owner"' || { echo "⑲ 경로 섞인 Owner의 앞부분이 남음: $(grep H12 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+FAKE_TMUX_STATE='$7:%95' "$repo_dir/bin/say" demo:0.1 '[code-reviewer] Task: H13. Result: changes-requested. Owner: hybrid-backend' 2>/dev/null
+grep -q '"task": "H13".*"owner": "hybrid-backend"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑲ 끝에 온 Owner 손실: $(grep H13 "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
 unset FAKE_SERVER_GEN
 
 echo 'say generation tests passed'

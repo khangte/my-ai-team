@@ -230,6 +230,10 @@ log_event() {
     [[ "$msg" =~ Result:\ ([a-z-]+) ]] && retry+=("result=${BASH_REMATCH[1]}")
     findings="$(grep -oE '\bF[0-9]+\b' <<< "$msg" | sort -u | paste -sd, -)" || true
     [ -z "$findings" ] || retry+=("findings=$findings")
+    # 하이브리드는 작성자가 파인이 아니라 자식이다. Owner: <자식> 또는 Owner: F1=<자식>,F2=<자식>을 지적별 작성자로 남긴다.
+    # 값은 다음 문장(". ")까지다. 쉼표 뒤 공백은 지운다.
+    # 필드 전체가 자식 이름 형식일 때만 남긴다. Owner: F3=src/a.py처럼 경로가 섞이면 앞부분만 잘라 남기지 않는다.
+    if [[ "$msg" =~ Owner:\ ([A-Za-z0-9_=,\ -]+)(\.\ |\.$|$) ]]; then local owner="${BASH_REMATCH[1]// /}"; [ -z "$owner" ] || retry+=("owner=$owner"); fi
     python3 -I "$RECEIPT_TOOL" event "$BUSY_DIR" "$msg_id" "$1" "from=$from_role" "to=${to_role:--}" "${retry[@]}" "${@:2}" \
         2>/dev/null || true
 }

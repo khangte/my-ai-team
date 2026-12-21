@@ -51,7 +51,7 @@ for f in "$ex"/*.conf; do
     [ -z "$(tr ' ' '\n' <<< "$(field 2 "$got")" | sort | uniq -d)" ] || fail "중복 역할: $f"
 done
 [ "$(printf '%s' "$sessions" | sort | uniq -d)" = "" ] || fail "예시 세션명 중복"
-[ "$(ls "$ex"/*.conf | wc -l)" -eq 4 ] || fail "예시 수가 계약과 다름"
+[ "$(ls "$ex"/*.conf | wc -l)" -eq 5 ] || fail "예시 수가 계약과 다름"
 
 # ── 2. 프로젝트 우선 선택과 공급자 요구값 (임시 기본 설정·임시 프로젝트) ──
 fake_repo="$test_dir/repo"; mkdir -p "$fake_repo/team"
@@ -110,4 +110,17 @@ out="$(bash "$repo_dir/setup-team.sh" "$lead_proj" 2>&1)" && fail "옛 역할 �
 grep -q 'uiux→uiux-designer' <<< "$out" || fail "옛 역할 이름 안내 없음: $out"
 grep -q 'team/roles/lead.md은 더 이상 읽지 않습니다. team/roles/team-lead.md' <<< "$out" || fail "옛 지침 파일 경고 없음: $out"
 rm -rf "$lead_proj"
+# 하이브리드 예시: MODE=hybrid는 Claude team-lead와 Codex code-reviewer 두 줄만 이 순서로 허용한다. 기본은 six다.
+mode_of() { bash -c 'source "$1/lib/setup-common.sh" && load_team_members "$2" >/dev/null 2>&1 && printf "%s;%s" "$TEAM_MODE" "${MEMBER_NAMES[*]}"' _ "$repo_dir" "$1"; }
+[ "$(mode_of "$ex/hybrid.conf")" = "hybrid;team-lead code-reviewer" ] || fail "hybrid 예시 해석: $(mode_of "$ex/hybrid.conf")"
+[ "$(mode_of "$repo_dir/team/members.conf")" = "six;team-lead architect uiux-designer frontend-developer backend-developer code-reviewer" ] \
+    || fail "기본 구성이 6인 six가 아님: $(mode_of "$repo_dir/team/members.conf")"
+for bad in 'MODE=hybrid\nteam-lead|claude-sonnet-5-5|high\ncode-reviewer|gpt-6.2-sol|medium\nbackend-developer|claude-opus-5-5|medium' \
+           'MODE=hybrid\nteam-lead|claude-sonnet-5-5|high\ncode-reviewer|claude-opus-5-5|medium' \
+           'MODE=hybrid\ncode-reviewer|gpt-6.2-sol|medium\nteam-lead|claude-sonnet-5-5|high' \
+           'MODE=pair\nteam-lead|claude-sonnet-5-5|high'; do
+    printf "SESSION=t\n$bad\n" > "$test_dir/bad.conf"
+    ! mode_of "$test_dir/bad.conf" >/dev/null || fail "잘못된 하이브리드 구성을 받아들임: $bad"
+done
+
 echo "PASS: team_profiles_test"
