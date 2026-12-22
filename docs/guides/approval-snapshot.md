@@ -30,7 +30,7 @@ snapshot record --task T-12 --stage review --expect sha256:... \
 - 같은 변경본에서 같은 명령 결과가 이미 있으면 stderr에 참고 줄을 남긴다. 증거 재수집 계측에 쓴다.
 - 기록은 커밋되지 않도록 `git rev-parse --git-common-dir` 아래 `team-approvals/<task>.jsonl`에 덧붙인다.
 
-단계 이름은 `review`, `ui-review`, `doc-review`(1번 파인 codex가 기록), `criteria`(0번 파인 claude가 `architect` 대조로 기록)를 쓴다. 인계 보고의 `Revision`에는 기록이 출력한 식별자를 적는다.
+단계 이름은 `review`, `ui-review`, `doc-review`(1번 파인 codex가 기록), `criteria`(0번 파인 claude가 완료조건을 직접 대조하거나 `architect` 대조를 받아 기록)를 쓴다. 인계 보고의 `Revision`에는 기록이 출력한 식별자를 적는다.
 
 ## 작업 유형과 보류
 

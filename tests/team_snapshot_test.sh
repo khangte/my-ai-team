@@ -322,14 +322,14 @@ grep -q '1 이상' "$t/out" || fail "㉔ 0 예산 허용: $(cat "$t/out")"
 
 # ㉕ 세 번째 반려 규칙은 지침과 snapshot이 같다: 리뷰어는 세 번째 변경본도 fail로 기록하고(자동 보류) blocked로 회신한다.
 grep -q '^REWORK_LIMIT = 2$' "$repo_dir/lib/team-snapshot.py" || fail '㉕ 수정 왕복 한도가 2가 아님'
-grep -q '수정 왕복은 작업 전체에서 두 번까지다' "$repo_dir/team/common/AGENTS.md" || fail "㉕ 지침에 왕복 한도 문구가 없음"
-grep -q '세 번째 변경본도 반려면 codex는 `--status fail`' "$repo_dir/team/common/AGENTS.md" && grep -q 'Result: blocked' "$repo_dir/team/common/AGENTS.md" \
+grep -q '수정 왕복은 작업 전체에서 두 번까지다' "$repo_dir/team/prompts/common.md" || fail "㉕ 지침에 왕복 한도 문구가 없음"
+grep -q '세 번째 변경본도 반려면 codex는 `--status fail`' "$repo_dir/team/prompts/common.md" && grep -q 'Result: blocked' "$repo_dir/team/prompts/common.md" \
     || fail '㉕ 리뷰어 지침이 세 번째 반려를 기록하지 않음'
-! grep -q '더 반려하지 않는다' "$repo_dir/team/common/AGENTS.md" || fail '㉕ 기록 없이 멈추는 옛 규칙이 남음'
+! grep -q '더 반려하지 않는다' "$repo_dir/team/prompts/common.md" || fail '㉕ 기록 없이 멈추는 옛 규칙이 남음'
 
 # ㉖ 직접 구현 경로: 지침의 묶음 예시를 그대로 실행한다. 테스트가 실패하면 tests를 기록하지 않고 멈추고,
 # 통과하면 같은 식별자의 tests 기록을 리뷰어가 붙여 독립 review를 기록해야 verify가 통과한다.
-example="$(grep -o 'rev=\$(snapshot id <파일>) && [^`]*' "$repo_dir/team/common/AGENTS.md")"
+example="$(grep -o 'rev=\$(snapshot id <파일>) && [^`]*' "$repo_dir/team/prompts/CLAUDE.md")"
 [ -n "$example" ] || fail '㉖ 지침에 묶음 예시 없음'
 example="${example//<파일>/a.txt}"; example="${example//<테스트 명령>/bash t.sh}"; example="${example//<id>/T19}"
 snapshot() { as claude "$@"; }

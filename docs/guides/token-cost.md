@@ -19,7 +19,7 @@
 | Claude 번들, 컨텍스트 설정 | `CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1`, `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` 주입 | [setup-team.sh](../../setup-team.sh)의 `start_claude_in_pane` |
 | rtk | Claude의 Bash `PreToolUse`에 `rtk hook claude` 주입. Codex에는 동일 재작성 훅을 구성하지 않음 | [setup-team.sh](../../setup-team.sh) |
 | 중복 종료 신호 억제 | 보고 마커가 있으면 Stop의 미보고 신호 생략. 0번 파인(Claude)은 자기 자신에게 종료 신호를 보내지 않음 | `stop_hook_cmd_for_role` |
-| 통신, 출력 절약 | `say` 큐, 형식 있는 보고, 동일 구간 반복 열람 제한 | [메시징 가이드](pane-messaging.md), [팀 지침](../../team/common/AGENTS.md) |
+| 통신, 출력 절약 | `say` 큐, 형식 있는 보고, 동일 구간 반복 열람 제한 | [메시징 가이드](pane-messaging.md), [팀 지침](../../team/prompts/common.md) |
 
 모델과 플러그인 배분은 위 설정 파일을 기준으로 확인한다.
 현행 플러그인 설치 방식은 [README](../../README.md#지침과-스킬), 운영은 [README](../../README.md#운영)를 참고한다.

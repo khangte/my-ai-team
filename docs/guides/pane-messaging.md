@@ -9,7 +9,7 @@
 ## 사용법
 
 팀 pane에서는 역할명이나 pane 번호로 보내고, 팀 밖 셸에서는 세션명까지 지정한다.
-메시지 본문은 영어로 간결하게 쓴다. 보고 형식은 [팀 지침](../../team/common/AGENTS.md)을 따른다.
+메시지 본문은 영어로 간결하게 쓴다. 보고 형식은 [팀 지침](../../team/prompts/common.md)을 따른다.
 
 ```bash
 say claude "[codex] Task: 1. Result: approved."
@@ -109,5 +109,5 @@ watcher가 큐 항목을 실패 기록으로 옮기면(3회 전송 실패, 대�
 ## 참고
 
 - 구현: [bin/say](../../bin/say), [setup-team.sh](../../setup-team.sh)의 `stop_hook_cmd_for_role`, `start_claude_in_pane`, `write_codex_role_agents`
-- 팀 지침: [team/common/AGENTS.md](../../team/common/AGENTS.md)
+- 팀 지침: [team/prompts/common.md](../../team/prompts/common.md)
 - 관련 문서: [토큰 비용 가이드](token-cost.md), [README의 패널 간 메시지](../../README.md#패널-간-메시지)

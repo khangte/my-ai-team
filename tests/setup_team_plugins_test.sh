@@ -12,7 +12,7 @@ source "$repo_dir/tests/lib.sh"
 load_functions claude_plugin_installed codex_plugin_cache install_claude_plugins reset_generated_team_files \
     wait_claude_ready wait_for_pane start_codex_in_pane team_owned_record team_owned_adopt_identical team_owned_clean \
     say_state_exports stop_hook_cmd_for_role write_codex_role_agents shell_quote \
-    child_guard_cmd start_claude_in_pane fence_strip merge_team_md _merge_team_md_src ensure_playwright_browser role_path
+    child_guard_cmd start_claude_in_pane role_instructions remove_merged_team_blocks ensure_playwright_browser role_path
 
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
@@ -91,7 +91,7 @@ mkdir -p "$TEAM_SKILLS_ROOT"/{dev/.codex-home/plugins/cache,rev/.codex-home,_run
 printf 'id-1\n' > "$TEAM_SKILLS_ROOT/_runtime/claude-sessions"
 : > "$TEAM_SKILLS_ROOT/_assets/keep"
 printf 'user\n' > "$TEAM_SKILLS_ROOT/rev/.codex-home/AGENTS.md"
-printf '# role\n' > "$TEAM_DIR/dev.md"
+mkdir -p "$TEAM_DIR/prompts"; printf '# common\n' > "$TEAM_DIR/prompts/common.md"; printf '# role\n' | tee "$TEAM_DIR/prompts/CLAUDE.md" > "$TEAM_DIR/prompts/AGENTS.md"
 MEMBER_NAMES=(claude dev)
 reset_generated_team_files
 [ ! -e "$TEAM_SKILLS_ROOT/_runtime/old.prompt.md" ] || fail '_runtime 생성물 남음'
@@ -103,7 +103,7 @@ reset_generated_team_files
 # Codex 홈의 hooks.json: 새로 만들면 소유 기록에 남고, 다음 실행에서 지워진다. 프로젝트는 건드리지 않는다.
 home="$TEAM_SKILLS_ROOT/dev/.codex-home"
 write_codex_role_agents dev "$home" 0.1 key 2>/dev/null
-[ -f "$home/hooks.json" ] && [ ! -e "$home/AGENTS.md" ] || fail 'Codex 홈에 hooks.json 미생성 또는 AGENTS.md 생성(역할 지침 주입은 없다)'
+[ -f "$home/hooks.json" ] && [ "$(cat "$home/AGENTS.md")" = "$(printf '# common\n\n# role')" ] || fail 'Codex 홈에 hooks.json 또는 지침(AGENTS.md) 미생성'
 [ ! -e "$PROJECT_DIR/AGENTS.md" ] && [ ! -e "$PROJECT_DIR/.codex" ] || fail '프로젝트 루트에 Codex 파일 생성'
 grep -qP '^F\thooks.json\t' "$home/.ai-setup-owned" || fail 'hooks.json 소유 기록 누락'
 reset_generated_team_files
@@ -119,12 +119,21 @@ reset_generated_team_files
 [ "$(sha256sum < "$home/hooks.json")" = "$hs" ] || fail '고친 생성물 삭제됨'
 rm -f "$home/hooks.json" "$home/.ai-setup-owned"
 
+# 지침 파일이 없으면 지침 없이 띄우지 않고 실패한다. 사용자의 AGENTS.md는 덮어쓰지 않고 경고한다.
+mv "$TEAM_DIR/prompts/AGENTS.md" "$TEAM_DIR/prompts/off"
+write_codex_role_agents dev "$home" 0.1 key 2>/dev/null && fail '지침 파일이 없는데 성공함'
+mv "$TEAM_DIR/prompts/off" "$TEAM_DIR/prompts/AGENTS.md"
+rm -f "$home/AGENTS.md"; printf 'mine\n' > "$home/AGENTS.md"
+expect_in '팀 지침을 주입하지 않습니다' "$(write_codex_role_agents dev "$home" 0.1 key 2>&1)"
+[ "$(cat "$home/AGENTS.md")" = mine ] || fail '사용자 AGENTS.md를 덮어씀'
+rm -f "$home/AGENTS.md" "$home/hooks.json" "$home/.ai-setup-owned"
+
 # 사용자가 만든 파일은 생성 단계에서도 덮어쓰지 않는다.
 printf '{"hooks":"mine"}' > "$home/hooks.json"
 output="$(write_codex_role_agents dev "$home" 0.1 key 2>&1)"
 expect_in '기존 hooks.json이 있어' "$output"
 [ "$(cat "$home/hooks.json")" = '{"hooks":"mine"}' ] || fail '생성 단계가 사용자 파일 덮어씀'
-! grep -q . "$home/.ai-setup-owned" 2>/dev/null || fail '사용자 파일이 소유 기록에 들어감'
+! grep -q 'hooks.json' "$home/.ai-setup-owned" 2>/dev/null || fail '사용자 파일이 소유 기록에 들어감'
 reset_generated_team_files
 [ "$(cat "$home/hooks.json")" = '{"hooks":"mine"}' ] || fail '정리가 사용자 hooks.json 삭제'
 rm "$home/hooks.json"
@@ -231,7 +240,7 @@ PATH="$fakebin:$PATH"
 weird="$test_dir/owner's \"p\" \$HOME \`touch $test_dir/pwned\` sp"
 PROJECT_DIR="$weird" TEAM_SKILLS_ROOT="$weird/.team" RUNTIME_DIR="$weird/.team/_runtime" TEAM_DIR="$weird/teamdir" BIN_DIR="$weird/bin" SESSION=s
 mkdir -p "$BIN_DIR" "$TEAM_SKILLS_ROOT/dev/.codex-home" "$TEAM_DIR"
-printf '# role\n' > "$TEAM_DIR/dev.md"
+mkdir -p "$TEAM_DIR/prompts"; printf '# common\n' > "$TEAM_DIR/prompts/common.md"; printf '# role\n' | tee "$TEAM_DIR/prompts/CLAUDE.md" > "$TEAM_DIR/prompts/AGENTS.md"
 for n in say log-hook; do ln -sf "$fakebin/fake" "$BIN_DIR/$n"; done
 MEMBER_NAMES=(claude dev)
 pane_state_key() { printf 'key'; }
@@ -327,6 +336,7 @@ grep -qF "\$'" "$RUNTIME_DIR/dev.settings.json" && fail 'POSIX 셸에서 쓸 수
 
 
 # 두 파인 모두 프로젝트 루트에서 뜨고, Claude는 설정 소스를 제한하지 않으며 세션 ID를 기록한다.
+grep -qF -- '--append-system-prompt-file' "$test_dir/sent_cmd" && [ "$(cat "$RUNTIME_DIR/dev.prompt.md")" = "$(printf '# common\n\n# role')" ] || fail 'Claude 지침 주입 누락'
 ! grep -qF 'setting-sources' "$test_dir/sent_cmd" || fail '--setting-sources가 남음'
 sid="$(grep -oE -- '--session-id [0-9a-f-]{36}' "$test_dir/sent_cmd" | head -1 | cut -d' ' -f2)"
 [ -n "$sid" ] || fail '--session-id 누락'
@@ -492,110 +502,35 @@ if menu_never=1 run_stateful; then fail '메뉴 미개방이 기동 성공으로
 [ ! -e "$st.trusted" ] || fail '메뉴가 안 열렸는데 t 전송'
 grep -q '/hooks 메뉴 처리와 입력 화면 복귀를 확인하지 못했습니다' "$st.err" || fail '훅 신뢰 실패 경고 누락'
 
-# ── 공통 지침 병합: 사용자 내용 보존, 재실행은 블록만 갱신 ─────────
+# ── 지침: 프로젝트 파일 우선, 예전 병합 블록 제거 ─────────────────
 (
-    SCRIPT_DIR="$test_dir/mdsrc" PROJECT_DIR="$test_dir/mdproj"
-    mkdir -p "$SCRIPT_DIR/team/common" "$PROJECT_DIR"
-    printf '저장소 자체 지침\n' > "$SCRIPT_DIR/AGENTS.md"
-    printf 'v1\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
-    printf '사용자 내용\n' > "$PROJECT_DIR/AGENTS.md"
-    # AGENTS.md 관리 블록에는 원본 본문이 병합되고, 재실행해도 블록은 하나다.
-    for _ in 1 2; do merge_team_md AGENTS.md codex "Codex 팀 공통 지침" >/dev/null; done
-    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\nv1\n<!-- ai-setup:codex:end -->')" ] || fail 'AGENTS.md 본문 병합/멱등 오류'
-    ! grep -qxF '저장소 자체 지침' "$PROJECT_DIR/AGENTS.md" || fail 'AGENTS.md에 루트 파일 내용이 병합됨'
-    # 프로젝트의 team/common/AGENTS.md가 있으면 원본 대신 그 사본 본문이 병합되고, 블록은 갱신된다.
-    mkdir -p "$PROJECT_DIR/team/common"; printf 'p\n' > "$PROJECT_DIR/team/common/AGENTS.md"
-    merge_team_md AGENTS.md codex x >/dev/null
-    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '사용자 내용\n\n<!-- ai-setup:codex:start -->\np\n<!-- ai-setup:codex:end -->')" ] || fail '프로젝트 사본 우선 병합 오류'
-    rm -rf "$PROJECT_DIR/team"
-    # 끝 마커가 없으면 사용자 내용을 지우지 않고 병합을 건너뛴다.
-    printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용\n' > "$PROJECT_DIR/AGENTS.md"
-    merge_team_md AGENTS.md codex x >/dev/null
-    [ "$(cat "$PROJECT_DIR/AGENTS.md")" = "$(printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용')" ] || fail '끝 마커 누락 시 내용 변경'
-    # 저장소 자체(PROJECT_DIR=SCRIPT_DIR)의 AGENTS.md는 건드리지 않는다.
-    ( PROJECT_DIR="$SCRIPT_DIR"; before="$(cat "$SCRIPT_DIR/AGENTS.md")"
-      merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$SCRIPT_DIR/AGENTS.md")" = "$before" ] || fail '저장소 자체 AGENTS.md를 바꿈' )
-    printf 'v2\n' > "$SCRIPT_DIR/team/common/AGENTS.md"
-    # 프로젝트 AGENTS.md가 지침 원본으로의 링크면 원본에 참조 줄을 쓰지 않는다(프로젝트 사본, ai-setup 원본 둘 다).
-    ( PROJECT_DIR="$test_dir/lnkp"; mkdir -p "$PROJECT_DIR/team/common"; printf 'pc\n' > "$PROJECT_DIR/team/common/AGENTS.md"
-      ln -sf team/common/AGENTS.md "$PROJECT_DIR/AGENTS.md"
-      merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$PROJECT_DIR/team/common/AGENTS.md")" = pc ] || fail '프로젝트 사본에 자기 참조를 씀'
-      PROJECT_DIR="$test_dir/lnks"; mkdir -p "$PROJECT_DIR"; ln -sf "$SCRIPT_DIR/team/common/AGENTS.md" "$PROJECT_DIR/AGENTS.md"
-      merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$SCRIPT_DIR/team/common/AGENTS.md")" = v2 ] || fail 'ai-setup 원본에 참조를 씀'
-      # 외부 프로젝트의 AGENTS.md가 ai-setup 저장소 안의 다른 파일(루트 AGENTS.md)로 링크돼도 쓰지 않는다.
-      PROJECT_DIR="$test_dir/lnkr"; mkdir -p "$PROJECT_DIR"; ln -sf "$SCRIPT_DIR/AGENTS.md" "$PROJECT_DIR/AGENTS.md"
-      merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$SCRIPT_DIR/AGENTS.md")" = '저장소 자체 지침' ] || fail 'ai-setup 루트 AGENTS.md에 참조를 씀'
-      # 하드 링크 별칭도 원본(두 템플릿, 루트 AGENTS.md)을 바꾸지 못한다.
-      for hl in "$SCRIPT_DIR/AGENTS.md" "$SCRIPT_DIR/team/common/AGENTS.md"; do
-          PROJECT_DIR="$test_dir/lnkh"; rm -rf "$PROJECT_DIR"; mkdir -p "$PROJECT_DIR"; ln "$hl" "$PROJECT_DIR/AGENTS.md"; before="$(cat "$hl")"
-          merge_team_md AGENTS.md codex x >/dev/null
-          [ "$(cat "$hl")" = "$before" ] || fail "하드 링크 별칭으로 $hl 을 바꿈"
-      done
-      PROJECT_DIR="$test_dir/lnkh2"; rm -rf "$PROJECT_DIR"; mkdir -p "$PROJECT_DIR/team/common"; printf 'pc\n' > "$PROJECT_DIR/team/common/AGENTS.md"; ln "$PROJECT_DIR/team/common/AGENTS.md" "$PROJECT_DIR/AGENTS.md"
-      merge_team_md AGENTS.md codex x >/dev/null
-      [ "$(cat "$PROJECT_DIR/team/common/AGENTS.md")" = pc ] || fail '하드 링크 별칭으로 프로젝트 사본을 바꿈'
-      # 가리키는 원본이 없는 끊어진 링크는 건드리지 않고 실패로 돌려준다.
-      PROJECT_DIR="$test_dir/lnkrel/p"; rm -rf "$test_dir/lnkrel"; mkdir -p "$PROJECT_DIR"
-      rm -f "$PROJECT_DIR/AGENTS.md"; ln -s "$(realpath --relative-to="$PROJECT_DIR" "$SCRIPT_DIR")/team/other/AGENTS.md" "$PROJECT_DIR/AGENTS.md"
-      merge_team_md AGENTS.md codex x >/dev/null 2>&1 && fail '무관한 끊어진 링크가 성공으로 처리됨'
-      [ "$(readlink "$PROJECT_DIR/AGENTS.md")" = "$(realpath --relative-to="$PROJECT_DIR" "$SCRIPT_DIR")/team/other/AGENTS.md" ] || fail '무관한 링크를 바꿈'
-      # 그 밖의 끊어진 링크 등 쓰기 실패는 성공 메시지 없이 실패로 돌려준다.
-      PROJECT_DIR="$test_dir/lnkdead"; rm -rf "$PROJECT_DIR"; mkdir -p "$PROJECT_DIR"; ln -s "$test_dir/no/such/dir/AGENTS.md" "$PROJECT_DIR/AGENTS.md"
-      out="$(merge_team_md AGENTS.md codex x 2>&1)" && fail '쓰기 실패인데 성공으로 반환' || true
-      expect_not_in '병합${NC}' "$out"; expect_not_in ' 에 병합' "$out" )
-    # import가 이미 있으면 CLAUDE.md에 같은 줄을 다시 병합하지 않는다.
-    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/common/CLAUDE.md"
-    printf '# CLAUDE.md\n\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
-    merge_team_md CLAUDE.md team x >/dev/null
-    [ "$(cat "$PROJECT_DIR/CLAUDE.md")" = "$(printf '# CLAUDE.md\n\n@AGENTS.md')" ] || fail 'import 중복 병합'
-    # 코드 펜스 안의 @AGENTS.md 예시는 활성 import가 아니므로 병합한다.
-    printf '# CLAUDE.md\n\n```\n@AGENTS.md\n```\n' > "$PROJECT_DIR/CLAUDE.md"
-    merge_team_md CLAUDE.md team x >/dev/null
-    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail '펜스 예시를 import로 오인해 병합 생략'
-    # 4중 백틱 펜스 안에 3중 백틱이 있어도 예시는 활성 import가 아니다.
-    printf '# CLAUDE.md\n\n````md\n```\n@AGENTS.md\n```\n````\n' > "$PROJECT_DIR/CLAUDE.md"
-    merge_team_md CLAUDE.md team x >/dev/null
-    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail '중첩 펜스 예시를 import로 오인'
-    # 펜스가 닫힌 뒤의 실제 import는 활성이다.
-    printf '```\nx\n```\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
-    merge_team_md CLAUDE.md team x >/dev/null
-    ! grep -qF 'ai-setup:team:start' "$PROJECT_DIR/CLAUDE.md" || fail '펜스 뒤 실제 import를 무시함'
-    # 대상이 심볼릭 링크면 링크를 유지한 채 실제 파일에 병합하고 재실행해도 같다.
-    mkdir -p "$test_dir/lnk"; printf 'real\n' > "$test_dir/lnk/real.md"
-    ( PROJECT_DIR="$test_dir/lnk"; ln -sf real.md "$PROJECT_DIR/AGENTS.md"
-      for _ in 1 2; do merge_team_md AGENTS.md codex x >/dev/null; done
-      [ -L "$PROJECT_DIR/AGENTS.md" ] || fail '병합이 링크를 일반 파일로 바꿈'
-      [ "$(grep -c 'ai-setup:codex:start' "$PROJECT_DIR/real.md")" = 1 ] || fail '링크 대상 병합이 멱등하지 않음' )
-    # CLAUDE.md가 AGENTS.md로의 링크면 자기 import를 쓰지 않도록 CLAUDE.md 병합을 건너뛴다(호출부 가드와 같은 조건).
-    ( PROJECT_DIR="$test_dir/lnk2"; mkdir -p "$PROJECT_DIR"; printf 'a\n' > "$PROJECT_DIR/AGENTS.md"; ln -sf AGENTS.md "$PROJECT_DIR/CLAUDE.md"
-      grep -qF 'if [ "$(realpath "$PROJECT_DIR/CLAUDE.md"' "$script" || fail 'CLAUDE.md 동일 파일 가드 없음'
-      [ "$(realpath "$PROJECT_DIR/CLAUDE.md")" = "$(realpath "$PROJECT_DIR/AGENTS.md")" ] )
-    # 원본이 늘어도 블록 밖의 맨 @AGENTS.md 줄이 있으면 import를 중복하지 않고 블록은 갱신한다.
-    printf '@AGENTS.md\n추가\n' > "$SCRIPT_DIR/team/common/CLAUDE.md"
-    printf '# CLAUDE.md\n\n@AGENTS.md\n' > "$PROJECT_DIR/CLAUDE.md"
-    for _ in 1 2; do merge_team_md CLAUDE.md team x >/dev/null; done
-    [ "$(grep -c '^@AGENTS.md$' "$PROJECT_DIR/CLAUDE.md")" = 1 ] || fail 'import 중복'
-    grep -qx '추가' "$PROJECT_DIR/CLAUDE.md" || fail '블록 내용 미갱신'
-    printf '@AGENTS.md\n' > "$SCRIPT_DIR/team/common/CLAUDE.md"
-    # 처음부터 만든 파일에 두 번째 병합해도 블록 내용이 비지 않는다(블록 밖이 빈 경우).
-    rm -f "$PROJECT_DIR/CLAUDE.md"
-    for _ in 1 2; do merge_team_md CLAUDE.md team x >/dev/null; done
-    [ "$(grep -c '^@AGENTS.md$' "$PROJECT_DIR/CLAUDE.md")" = 1 ] || fail '재병합 시 블록 내용이 비었음'
-    # import가 없으면 블록으로 병합한다.
-    printf '# CLAUDE.md\n' > "$PROJECT_DIR/CLAUDE.md"
-    merge_team_md CLAUDE.md team x >/dev/null
-    grep -qF '<!-- ai-setup:team:start -->' "$PROJECT_DIR/CLAUDE.md" || fail 'import 없는 CLAUDE.md 병합 누락'
-)
+    SCRIPT_DIR="$test_dir/mdsrc" TEAM_DIR="$test_dir/mdsrc/team" PROJECT_DIR="$test_dir/mdproj"
+    mkdir -p "$TEAM_DIR/prompts" "$PROJECT_DIR/team/prompts"
+    printf 'c\n' > "$TEAM_DIR/prompts/common.md"; printf 'r\n' > "$TEAM_DIR/prompts/CLAUDE.md"
+    printf 'mine\n' > "$PROJECT_DIR/team/prompts/CLAUDE.md"
+    [ "$(role_instructions CLAUDE.md)" = "$(printf 'c\n\nmine')" ] || fail '프로젝트 지침 우선 오류'
 
-# Claude 전용 팀도 CLAUDE.md가 @AGENTS.md를 import하므로 AGENTS.md 병합은 공급자 블록 밖(들여쓰기 없음)에서 한 번 호출한다.
-[ "$(grep -c '^merge_team_md AGENTS.md ' "$script")" = 1 ] || fail 'AGENTS.md 병합이 최상위에서 한 번 호출되지 않음'
-a_line="$(grep -n '^merge_team_md AGENTS.md ' "$script" | cut -d: -f1)"
-c_line="$(grep -n '^ *merge_team_md CLAUDE.md ' "$script" | cut -d: -f1)"
-[ "$((a_line - c_line))" -le 4 ] || fail 'AGENTS.md 병합이 CLAUDE.md 병합과 떨어져 있음'
+    block() { printf '<!-- ai-setup:%s:start -->\n%s\n<!-- ai-setup:%s:end -->\n' "$1" "$2" "$1"; }
+    # 블록 앞뒤의 사용자 내용은 바이트까지 그대로 남고, 두 번 실행해도 같다.
+    { printf '앞\n\n'; block codex 옛지침; printf '뒤\n'; } > "$PROJECT_DIR/AGENTS.md"
+    # 블록만 있던 파일은 setup이 만든 것이므로 지운다.
+    block team '@AGENTS.md' > "$PROJECT_DIR/CLAUDE.md"
+    for _ in 1 2; do remove_merged_team_blocks >/dev/null; done
+    printf '앞\n뒤\n' | cmp -s - "$PROJECT_DIR/AGENTS.md" || fail '사용자 내용이 바뀜'
+    [ ! -e "$PROJECT_DIR/CLAUDE.md" ] || fail 'setup이 만든 빈 파일이 남음'
+    # 마커가 온전하지 않으면 건드리지 않고 알린다.
+    printf '앞\n<!-- ai-setup:codex:start -->\n사용자 뒷내용\n' > "$PROJECT_DIR/AGENTS.md"; before="$(sha256sum < "$PROJECT_DIR/AGENTS.md")"
+    expect_in '직접 지우세요' "$(remove_merged_team_blocks 2>&1)"
+    [ "$(sha256sum < "$PROJECT_DIR/AGENTS.md")" = "$before" ] || fail '깨진 마커에서 내용 변경'
+    # 링크는 유지하고 실제 파일만 고친다. CLAUDE.md가 AGENTS.md로의 링크여도 된다.
+    rm "$PROJECT_DIR/AGENTS.md"; { printf 'real\n\n'; block codex x; } > "$PROJECT_DIR/real.md"
+    ln -s real.md "$PROJECT_DIR/AGENTS.md"; ln -s AGENTS.md "$PROJECT_DIR/CLAUDE.md"
+    remove_merged_team_blocks >/dev/null
+    [ -L "$PROJECT_DIR/AGENTS.md" ] && [ -L "$PROJECT_DIR/CLAUDE.md" ] && [ "$(cat "$PROJECT_DIR/real.md")" = real ] || fail '링크 대상 정리 오류'
+    # ai-setup 저장소 안을 가리키는 링크와 마커가 없는 파일은 바꾸지 않는다.
+    block codex x > "$SCRIPT_DIR/shared.md"; ln -sfn "$SCRIPT_DIR/shared.md" "$PROJECT_DIR/AGENTS.md"
+    remove_merged_team_blocks >/dev/null; grep -q 'ai-setup:codex:start' "$SCRIPT_DIR/shared.md" || fail 'ai-setup 파일을 바꿈'
+)
 
 # ── 종료 신호: claude는 자동 보고를 생략하고, 다른 역할은 claude로 보낸다 ──
 (

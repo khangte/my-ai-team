@@ -14,7 +14,7 @@ parse() {
         printf "%s;%s;%s" "$SESSION" "${MEMBER_NAMES[*]}" "${MEMBER_AGENTS[*]}"' _ "$repo_dir" "$1"
 }
 
-[ "$(parse "$repo_dir/team/members.conf")" = "team2;claude codex;claude codex" ] \
+[ "$(parse "$repo_dir/team/members.conf")" = "team1;claude codex;claude codex" ] \
     || fail "기본 구성 해석: $(parse "$repo_dir/team/members.conf")"
 
 for bad in 'claude-sonnet-5-5|high\ngpt-6.2-sol|medium\nworker-a|claude-opus-5-5|medium' \

@@ -320,91 +320,63 @@ say_state_exports() {
         "$(shell_quote "$BUSY_STATE_DIR")" "$(shell_quote "$REPORT_STATE_DIR")" "$(shell_quote "$QUEUE_STATE_DIR")"
 }
 
-# 사용법: fence_strip <파일> — 코드 펜스(``` 또는 ~~~, 3자 이상)를 제외한 비어 있지 않은 줄을 출력한다. 닫는 펜스는 같은 문자로 열 때보다 길거나 같아야 한다.
-fence_strip() {
-    awk '{ line = $0 }
-    match(line, /^[ \t]*(```+|~~~+)/) {
-    m = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", m)
-    if (!f) { f = 1; c = substr(m, 1, 1); n = length(m); next }
-    rest = substr(line, RSTART + RLENGTH)
-    if (substr(m, 1, 1) == c && length(m) >= n && rest ~ /^[ \t]*$/) f = 0
-    next
-    }
-    !f && NF' "$1"
-}
-
-# ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude, Codex 공용) ──
-merge_team_md() {
-    # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
-    # AGENTS.md는 지침 본문을 관리 블록에 병합한다. 프로젝트에 team/common/AGENTS.md가 있으면 그 본문을,
-    # 없으면 ai-setup 원본 본문을 쓴다. 그 밖의 파일(CLAUDE.md)은 team/common/<파일명> 전체를 병합한다.
-    if [ "$1" != AGENTS.md ]; then _merge_team_md_src "$@" "$SCRIPT_DIR/team/common/$1"; return; fi
-    # 이 저장소 자체의 AGENTS.md는 원본으로의 링크이므로 건드리지 않는다.
-    [ "$(realpath "$PROJECT_DIR")" != "$(realpath "$SCRIPT_DIR")" ] || return 0
-    # 프로젝트 AGENTS.md가 지침 원본(프로젝트 사본, ai-setup 원본)으로의 링크면 원본에 자기 참조를 쓰지 않는다.
-    local dst_real cand
-    dst_real="$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || true)"
-    # 링크가 ai-setup 저장소 안의 어떤 파일을 가리키든(루트 AGENTS.md 포함) 공유 원본은 건드리지 않는다.
-    case "$dst_real" in "$(realpath "$SCRIPT_DIR")"/*) return 0 ;; esac
-    # 하드 링크 별칭까지 잡도록 경로가 아니라 같은 파일(-ef)인지 본다.
-    for cand in "$PROJECT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/AGENTS.md"; do
-        [ ! "$PROJECT_DIR/AGENTS.md" -ef "$cand" ] || return 0
-        [ -z "$dst_real" ] || [ "$dst_real" != "$(realpath "$cand" 2>/dev/null || echo "$cand")" ] || return 0
+# ── 유틸: 파인 지침 (Claude, Codex 공용) ─────────────────────
+role_instructions() {
+    # 사용법: role_instructions <CLAUDE.md|AGENTS.md> — 공통 지침과 그 파인의 지침을 이어 출력한다.
+    # 파일마다 프로젝트의 team/prompts/에 같은 이름이 있으면 저장소 원본 대신 그 파일을 쓴다.
+    local name file
+    for name in common.md "$1"; do
+        file="$PROJECT_DIR/team/prompts/$name"
+        [ -f "$file" ] || file="$TEAM_DIR/prompts/$name"
+        if [ ! -f "$file" ]; then
+            echo -e "${RED}⚠️  지침 파일이 없습니다: $file${NC}" >&2
+            return 1
+        fi
+        cat "$file" && echo || return 1
     done
-    local src="$SCRIPT_DIR/team/common/AGENTS.md"
-    [ ! -f "$PROJECT_DIR/team/common/AGENTS.md" ] || src="$PROJECT_DIR/team/common/AGENTS.md"
-    _merge_team_md_src "$@" "$src"
 }
 
-_merge_team_md_src() {
-    # 사용법: _merge_team_md_src <파일명> <마커 이름> <표시 이름> <병합할 원본 파일>
-    # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
-    # 대상이 심볼릭 링크면 링크를 따라 실제 파일에 쓴다(링크는 유지).
-    local src="$4" link="$PROJECT_DIR/$1" dst
-    dst="$(realpath "$link" 2>/dev/null || echo "$link")"
-    [ -f "$src" ] || return 0
-    [ "$(realpath "$src")" != "$dst" ] || return 0
+remove_merged_team_blocks() {
+    # 예전 setup이 프로젝트 CLAUDE.md, AGENTS.md에 병합한 마커 블록을 지운다. 블록 밖 내용은 그대로 둔다.
+    # 마커 쌍이 온전하지 않거나 ai-setup 저장소 안의 파일을 가리키는 링크면 건드리지 않는다.
+    # 블록만 있던 파일은 setup이 만든 것이므로 파일째 지운다.
+    python3 -I - "$PROJECT_DIR" "$SCRIPT_DIR" <<'PY'
+import os
+import re
+import sys
 
-    local begin="<!-- ai-setup:$2:start -->"
-    local end="<!-- ai-setup:$2:end -->"
-    # 블록이 없고 원본의 모든 줄이 이미 대상에 있으면(코드 펜스 안 예시는 제외, 예: @AGENTS.md import) 중복 병합하지 않는다.
-    if [ -f "$dst" ] && ! grep -qF "$begin" "$dst" &&
-        ! grep -vxF -f <(fence_strip "$dst") <(grep -v '^[[:space:]]*$' "$src") | grep -q .; then
-        echo -e "${GREEN}  ✅ $3이 이미 $dst 에 있어 병합 생략${NC}"
-        return 0
-    fi
-    if [ -f "$dst" ] && grep -qF "$begin" "$dst" && ! grep -qF "$end" "$dst"; then
-        echo -e "${YELLOW}  ⚠️ $dst 에 끝 마커($end)가 없어 병합을 건너뜀${NC}"
-        return 0
-    fi
-    # 블록 밖에 이미 있는 @import 줄은 블록 내용에서 뺀다(import 중복 방지). 다른 줄은 그대로 둔다.
-    local body; body="$(mktemp)"
-    if [ -f "$dst" ]; then
-        awk 'FILENAME != ARGV[2] { seen[$0] = 1; next } !(/^@/ && ($0 in seen))' \
-            <(awk -v b="$begin" -v e="$end" 'index($0, b) { skip = 1; next } index($0, e) { skip = 0; next } !skip' "$dst" | fence_strip /dev/stdin) \
-            "$src" > "$body"
-    else
-        cp "$src" "$body"
-    fi
-    local wrc=0
-    if [ -f "$dst" ] && grep -qF "$begin" "$dst"; then
-        { awk -v b="$begin" -v e="$end" -v f="$body" '
-            index($0, b) { print; while ((getline line < f) > 0) print line; skip = 1; next }
-            index($0, e) { skip = 0 }
-            !skip
-        ' "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"; } || { wrc=1; rm -f "$dst.tmp"; }
-    else
-        { { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$body"; printf '%s\n' "$end"; } >> "$dst"; } 2>/dev/null || wrc=1
-    fi
-    rm -f "$body"
-    if [ "$wrc" != 0 ]; then
-        echo -e "${RED}  ⚠️ $3 병합 실패: $dst 에 쓰지 못했습니다${NC}" >&2
-        return 1
-    fi
-    echo -e "${GREEN}  ✅ $3을 $dst 에 병합${NC}"
+project, script = sys.argv[1], os.path.realpath(sys.argv[2])
+for name in ("CLAUDE.md", "AGENTS.md"):
+    path = os.path.join(project, name)
+    real = os.path.realpath(path)
+    if not os.path.isfile(real) or real.startswith(script + os.sep):
+        continue
+    try:
+        with open(real, encoding="utf-8", newline="") as f:
+            before = text = f.read()
+        for marker in ("team", "codex"):
+            begin, end = (f"<!-- ai-setup:{marker}:{edge} -->" for edge in ("start", "end"))
+            if begin not in text and end not in text:
+                continue
+            block = re.compile(rf"(?:(?<=\n)\n|\A\n)?^{re.escape(begin)}\n.*?^{re.escape(end)}(?:\n|\Z)", re.M | re.S)
+            if text.count(begin) != 1 or text.count(end) != 1 or not block.search(text):
+                print(f"  ⚠️ {path}: 옛 팀 지침 블록({marker})의 마커가 온전하지 않아 지우지 않습니다. 직접 지우세요", file=sys.stderr)
+                continue
+            text = block.sub("", text)
+        if text == before:
+            continue
+        if not text.strip() and not os.path.islink(path):
+            os.remove(path)
+        else:
+            with open(real, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        print(f"  🧹 {path}에서 옛 팀 지침 블록을 지웠습니다")
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"  ⚠️ {path}: 옛 팀 지침 블록을 지우지 못했습니다: {error}", file=sys.stderr)
+PY
 }
 
-# ── 유틸: 역할 지침 (Claude, Codex 공용) ─────────────────────
+# ── 유틸: 자식 차단, 역할 PATH (Claude, Codex 공용) ─────────────────────
 child_guard_cmd() {
     # 자식 차단 훅 명령을 출력한다.
     shell_quote "$BIN_DIR/child-guard"
@@ -429,7 +401,10 @@ start_claude_in_pane() {
     local state_key; state_key="$(pane_state_key "$pane")"
 
     mkdir -p "$RUNTIME_DIR"   # 지침, 설정 파일 위치
-    # 역할 지침은 프로젝트 루트의 CLAUDE.md, AGENTS.md(team/common)로 읽힌다. 시스템 프롬프트로 따로 주입하지 않는다.
+    # 지침은 이 파인에만 주입하고 프로젝트 파일은 건드리지 않는다. 명령 길이 제한을 피하려고 파일로 넘긴다.
+    # 자식 에이전트에는 전달되지 않는다(실측). 자식에게 필요한 규칙은 .claude/agents 정의에 둔다.
+    local prompt_file="$RUNTIME_DIR/${role}.prompt.md"
+    role_instructions CLAUDE.md > "$prompt_file" || return 1
 
     # 훅에는 호출 시점의 파인 번호를 고정한다. 훅에서 조회하면 활성 파인이 잡힌다.
     local log_cmd
@@ -489,7 +464,7 @@ PY
 
     # 부모 Claude 세션 감지를 해제하고 say 실행 경로를 추가한다.
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$PROJECT_DIR") && unset CLAUDECODE && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions --session-id $session_id $settings_arg" Enter
+        "cd $(shell_quote "$PROJECT_DIR") && unset CLAUDECODE && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions --session-id $session_id --append-system-prompt-file $(shell_quote "$prompt_file") $settings_arg" Enter
 
     wait_claude_ready "$pane" 60 || {
         echo -e "${RED}⚠️  Claude 준비 화면을 확인하지 못했습니다 (60초 초과)${NC}" >&2
@@ -500,10 +475,21 @@ PY
 
 # ── Codex 역할 지침 및 실행 ──────────────────────────────────
 write_codex_role_agents() {
-    # lifecycle 훅(hooks.json)을 격리된 CODEX_HOME에 생성하고 소유권을 기록한다.
+    # 파인 지침(AGENTS.md)과 lifecycle 훅(hooks.json)을 격리된 CODEX_HOME에 생성하고 소유권을 기록한다.
     # 프로젝트 루트에서 띄우므로 프로젝트의 AGENTS.md와 .codex는 건드리지 않는다.
     local role="$1" role_home="$2" pane_id="$3" state_key="$4"
     mkdir -p "$role_home"
+
+    local instructions
+    instructions="$(role_instructions AGENTS.md)" || return 1
+    # 정리 뒤에도 남아 있는 AGENTS.md는 사용자 파일이므로 덮어쓰지 않는다.
+    if [ -e "$role_home/AGENTS.md" ] || [ -L "$role_home/AGENTS.md" ]; then
+        team_owned_adopt_identical "$role_home" AGENTS.md "$instructions" ||
+            echo -e "${YELLOW}  ⚠️  $role: 기존 $role_home/AGENTS.md가 있어 팀 지침을 주입하지 않습니다${NC}" >&2
+    else
+        printf '%s' "$instructions" > "$role_home/AGENTS.md"
+        team_owned_record "$role_home" F AGENTS.md "$(sha256sum < "$role_home/AGENTS.md" | cut -d' ' -f1)"
+    fi
 
     # 공통 Stop 로직을 사용하고 로컬 훅 신뢰 승인은 기동 시 처리한다.
     [ -n "$pane_id" ] || return 0
@@ -566,7 +552,7 @@ start_codex_in_pane() {
     if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills)" ]; then
         gstack_env="export GSTACK_STATE_ROOT=$(shell_quote "$TEAM_SKILLS_ROOT/_assets/gstack/state") && "
     fi
-    write_codex_role_agents "$role" "$role_codex_home" "$pane_id" "$state_key" || true
+    write_codex_role_agents "$role" "$role_codex_home" "$pane_id" "$state_key" || return 1
 
     local model_arg="--model $(shell_quote "$model")"
 
@@ -824,6 +810,11 @@ mkdir -p "$TEAM_SKILLS_ROOT"
 reset_generated_team_files
 mkdir -p "$RUNTIME_DIR"
 
+remove_merged_team_blocks
+if [ "$PROJECT_DIR" != "$SCRIPT_DIR" ] && [ -f "$PROJECT_DIR/team/common/AGENTS.md" ]; then
+    echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/team/common/AGENTS.md는 더 이상 읽지 않습니다. 프로젝트 지침은 team/prompts/{common,CLAUDE,AGENTS}.md로 옮기세요${NC}"
+fi
+
 # 서브에이전트 정의(.claude/agents/*.md, .codex/agents/*.toml)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
 # 역할 재기동은 전체 설정이 아니므로 복사하지 않는다. ai-setup 자체가 대상이면 원본이 그 자리에 있으므로 복사하지 않는다.
 if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
@@ -950,15 +941,7 @@ install_claude_gstack || true
 
 # ── Claude — 런타임 준비 ───────────────────────────────────
 # 파인은 프로젝트 루트에서 뜨므로 gstack 스킬은 프로젝트 .claude/skills/에 링크하고 git 로컬 제외 목록에 올린다.
-step "Claude — 런타임 준비 (공통 지침 병합, gstack 스킬 링크)..."
-
-# 커스터마이즈 지침은 team/common/AGENTS.md에 둔다.
-# CLAUDE.md와 AGENTS.md가 같은 실제 파일이면 CLAUDE.md의 @AGENTS.md가 자기 자신을 import하게 되므로 건너뛴다.
-if [ "$(realpath "$PROJECT_DIR/CLAUDE.md" 2>/dev/null || echo c)" != "$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || echo a)" ]; then
-    merge_team_md CLAUDE.md team "팀 공통 지침" || true
-fi
-# AGENTS.md 참조 줄은 Claude 전용 팀에도 공급자와 무관하게 기록한다(CLAUDE.md가 import).
-merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)" || true
+step "Claude — 런타임 준비 (gstack 스킬 링크)..."
 
 # 폴더가 symlink면 링크가 프로젝트 밖에 생기므로 만들지 않는다.
 if [ -L "$PROJECT_DIR/.claude" ] || [ -L "$PROJECT_DIR/.claude/skills" ]; then

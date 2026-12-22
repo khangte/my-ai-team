@@ -1,1 +1,0 @@
-team/common/AGENTS.md

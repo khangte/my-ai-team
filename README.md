@@ -1,7 +1,11 @@
-# My AI team
+# AI Agent Orchestration
 
-Claude Code와 Codex를 tmux 패널 2개에서 함께 실행하는 멀티에이전트 팀 환경입니다.
-Claude `claude`가 설계와 구현을 자식 에이전트로 처리하고, Codex `codex`가 모든 코드 변경을 독립 검증하며 UI 명세와 리뷰의 작은 지적 수정은 직접 커밋합니다.
+Claude Code와 Codex의 작업 배분, 구현, 검증, 커밋을 하나의 흐름으로 잇는 에이전트 오케스트레이션 환경입니다.
+만드는 모델과 검증하는 모델을 분리하려고 파인을 두 개 씁니다. Claude가 만들고, 구현에 참여하지 않은 Codex가 검증합니다.
+
+- **조율과 구현**: Claude `claude`가 요청을 받아 직접 고치거나 역할별 서브에이전트에 배분하고, 결과를 통합해 커밋합니다.
+- **독립 검증**: Codex `codex`가 코드 변경을 검증하고 UI 명세를 씁니다. 리뷰에서 남은 작은 지적은 직접 고쳐 커밋합니다.
+- **실행 방식**: 두 에이전트는 tmux 패널에서 나란히 실행되며 `say` 메시지로 지시와 결과를 주고받습니다.
 
 ## 빠른 시작
 
@@ -13,7 +17,7 @@ cd ~/ai-setup
 ./install/wsl.sh /path/to/project    # 최초 1회 의존성 설치
 ./setup-team.sh /path/to/project    # 팀 실행
 
-tmux attach -t team2              # 팀 세션 접속
+tmux attach -t team1              # 팀 세션 접속
 ```
 
 - Claude와 Codex 로그인이 모두 필요: Claude는 `/login`, Codex는 `codex login` (미로그인 시 실행 중 안내)
@@ -36,16 +40,16 @@ tmux attach -t team2              # 팀 세션 접속
 
 ```bash
 ./install/docker.sh /path/to/project
-docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux attach -t team2"
+docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux attach -t team1"
 ```
 
-## 팀 구성
+## 오케스트레이션 구조
 
 ![팀 구조](docs/diagrams/team-structure.png)
 
 | 파인 | 역할 | 모델 | 담당 |
 | --- | --- | --- | --- |
-| 0 | claude | claude-sonnet-5-5 (Claude) | 작업 배분, 작은 단일 파일 수정, 결과 통합, 사용자 대화, git 커밋 |
+| 0 | claude | claude-sonnet-5-6 (Claude) | 사용자 대화, 작업 배분, 작은 단일 파일 수정, 결과 통합, git 커밋 |
 | 1 | codex | gpt-6.2-sol (Codex) | 코드 리뷰, Design QA, 승인 기록, UI 명세 작성과 커밋, 리뷰의 작은 지적 수정과 커밋 |
 
 - 작업 흐름: 0번 파인(Claude)이 직접 수정하거나 자식에게 배분 → 테스트 → codex 검증 → claude 커밋 (리뷰에서 남은 작은 지적은 codex가 고쳐 직접 커밋)
@@ -59,13 +63,12 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 | 호출자 | 에이전트 | 모델 | 역할 |
 | --- | --- | --- | --- |
-| claude | `architect` | 부모 모델 상속 | 계획, 완료조건 대조 |
-| claude | `backend` | 부모 모델 상속 | 서버, API 구현 |
-| claude | `frontend` | claude-sonnet-5-5 | 프론트엔드 구현, 반려 수정 |
+| claude | `architect` | opus | 계획, 완료조건 대조 |
+| claude | `backend` | sonnet | 서버, API 구현 |
+| claude | `frontend` | sonnet | 프론트엔드 구현, 반려 수정 |
 | claude | `test-engineer` | haiku | 테스트, 빌드, 린트, 타입 검사 실행과 반복 테스트 작성 |
 | claude | `web-qa` | sonnet | 화면 동작, 접근성 검증과 스크린샷 수집 |
 | claude, codex | `researcher` | sonnet (Claude), gpt-6.1-terra (Codex) | 코드, git 이력, 웹, 공식 문서, 논문 조사 |
-| codex | `reviewer` | gpt-6.2-sol | 읽기 전용 검토 |
 | codex | `ui-designer` | gpt-6.3-astra | UI/UX 명세 작성(커밋은 부모 1번 파인) |
 | codex | `design-qa` | gpt-6.3-astra | 실제 화면과 명세 대조 |
 
@@ -82,9 +85,9 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 ```text
 # /path/to/project/team/members.conf
 # tmux 세션 이름
-SESSION=team2
+SESSION=team1
 # model|effort — 첫 줄 0번 파인(Claude), 둘째 줄 1번 파인(Codex)
-claude-sonnet-5-5|high
+claude-sonnet-5-6|high
 gpt-6.2-sol|medium
 ```
 
@@ -97,10 +100,13 @@ gpt-6.2-sol|medium
 
 | 설정 파일 | 적용 방식 |
 | --- | --- |
-| `team/common/CLAUDE.md` | 대상 프로젝트 루트의 `CLAUDE.md`에 마커 블록으로 병합(심볼릭 링크면 실제 파일, 이미 있는 `@import` 줄은 중복하지 않음) |
-| `team/common/AGENTS.md` | 커스터마이즈 가능한 팀 지침 원본(공통, 0번 파인 전용, 1번 파인 전용 절). Claude와 Codex가 같은 파일을 읽는다. setup은 이 본문(프로젝트에 사본이 있으면 그 사본)을 대상 프로젝트 `AGENTS.md`의 마커 블록에 병합 |
+| `team/prompts/common.md` | 두 파인이 함께 지키는 규칙과 메시지 형식. 아래 두 지침 앞에 붙는다 |
+| `team/prompts/CLAUDE.md` | 0번 파인 전용 지침. 기동할 때 `--append-system-prompt-file`로 주입 |
+| `team/prompts/AGENTS.md` | 1번 파인 전용 지침. 기동할 때 격리 홈의 `AGENTS.md`(`.team/codex/.codex-home/`)로 주입 |
 | `team/config.claude.sh`/`team/config.codex.sh` | 설치할 플러그인 목록과 gstack 스킬 목록. 프로젝트 파일이 있으면 기본 목록을 통째로 대체 |
 
+- 지침은 팀 파인에만 주입하고 프로젝트의 `CLAUDE.md`, `AGENTS.md`에는 쓰지 않는다. 예전 setup이 병합한 마커 블록은 다음 실행 때 지운다
+- 지침을 바꾸려면 대상 프로젝트에 같은 이름의 `team/prompts/*.md`를 둔다. 있는 파일만 저장소 원본을 대신한다
 - Claude 플러그인은 목록 전체를 이 프로젝트에만 설치한다(`claude plugin install <플러그인> --scope local`). 이 프로젝트 local 범위에 이미 설치, 활성화돼 있으면 "이미 설치됨"만 출력
 - Codex 플러그인은 `codex`의 격리 `CODEX_HOME`(`.team/codex/.codex-home`)에 설치한다. 이미 있으면 "이미 설치됨"만 출력
 - gstack은 플러그인이 아니라 스킬만 쓴다. Claude 스킬은 프로젝트 `.claude/skills/`에 링크하고 `.git/info/exclude`에 올린다. 같은 이름의 사용자 파일은 덮어쓰지 않는다
@@ -110,9 +116,9 @@ gpt-6.2-sol|medium
 ### 세션 관리
 
 ```bash
-tmux attach -t team2                          # 접속
-tmux capture-pane -t team2:0.1 -p | tail -5    # 특정 패널 진행 확인
-tmux kill-session -t team2                    # 종료
+tmux attach -t team1                          # 접속
+tmux capture-pane -t team1:0.1 -p | tail -5    # 특정 패널 진행 확인
+tmux kill-session -t team1                    # 종료
 ```
 
 - `setup-team.sh` 재실행 시 같은 이름의 기존 세션을 종료하고 새로 구성
@@ -138,7 +144,7 @@ tmux kill-session -t team2                    # 종료
 say claude "[codex] Review complete."
 say :0.0 "[codex] Tests passed."
 SAY_NOWAIT=1 say codex "Stop the current task."   # 작업 중단
-./bin/say team2:0.0 "..."                          # 팀 밖 셸에서
+./bin/say team1:0.0 "..."                          # 팀 밖 셸에서
 ```
 
 - 상대가 작업 중이면 큐에 쌓였다가 유휴 시 전달
@@ -159,13 +165,13 @@ ai-setup/
 │   ├── say              # 패널 간 메시지 전송, 큐
 │   ├── child-guard      # 자식 에이전트의 say, 커밋, 승인 기록 차단
 │   ├── snapshot         # 검증 판정을 변경본에 결속
+│   ├── stop-children    # Stop 훅 보조: 작업 중인 셸 자식이 있는지 판정
 │   ├── log-hook         # 프롬프트, 툴 사용 로그 기록 훅
 │   └── guard/git        # 0번 외 파인의 커밋 계열 git 명령 차단 (1번 파인은 commit만 허용)
 ├── lib/                 # 설치, 실행 스크립트 공용 모듈 (members.conf 파싱, 전송 실패 기록)
 ├── install/             # 환경별 의존성 설치 (wsl/mac/docker)
-├── team/                # 기본 팀 구성, 역할 지침, 플러그인, 스킬 목록 (common/: 대상 프로젝트 루트에 병합되는 파일)
+├── team/                # 기본 팀 구성, 역할 지침, 플러그인, 스킬 목록 (prompts/: 파인을 띄울 때 주입하는 지침)
 ├── .claude/agents/      # Claude 서브에이전트 정의 (setup이 대상 프로젝트로 복사)
-├── .codex/agents/       # Codex 서브에이전트 정의 (researcher.toml, reviewer.toml, design-qa.toml, ui-designer.toml)
-├── CLAUDE.md/AGENTS.md  # 이 저장소 자체 지침 (AGENTS.md는 team/common/AGENTS.md로의 심볼릭 링크)
+├── .codex/agents/       # Codex 서브에이전트 정의 (researcher.toml, design-qa.toml, ui-designer.toml)
 └── docs/                # 가이드(guides/), 팀 구조 그림(diagrams/)
 ```

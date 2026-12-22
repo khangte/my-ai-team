@@ -55,7 +55,7 @@ done
 grep -qF '[ "$role" != codex ] || commit_env="export TEAM_GIT_COMMIT=1 && "' "$repo_dir/setup-team.sh" || fail '⑤ setup이 codex 파인에만 TEAM_GIT_COMMIT을 주지 않음'
 grep -qF 'sandbox_workspace_write.writable_roots=' "$repo_dir/setup-team.sh" || fail '⑤ sandbox 모드의 .git 쓰기 옵션 없음'
 
-# ⑥ frontend는 claude-sonnet-5-5 고정이다. Agent 호출의 다른 model 인자와 전역 자식 모델 덮어쓰기를 거부한다.
+# ⑥ frontend는 sonnet 고정이다. Agent 호출의 다른 model 인자와 전역 자식 모델 덮어쓰기를 거부한다.
 agent_call() { # <subagent_type> <model 또는 빈 값> [CLAUDE_CODE_SUBAGENT_MODEL]
     local rc=0
     python3 -I -c 'import json,sys; i={"subagent_type":sys.argv[1],"prompt":"x"}; i.update({"model":sys.argv[2]} if sys.argv[2] else {}); print(json.dumps({"tool_name":"Agent","tool_input":i}))' "$1" "$2" |
@@ -63,14 +63,14 @@ agent_call() { # <subagent_type> <model 또는 빈 값> [CLAUDE_CODE_SUBAGENT_MO
     echo "$rc"
 }
 [ "$(agent_call frontend '')" = 0 ] || fail '⑥ model 없는 frontend 호출이 막힘'
-[ "$(agent_call frontend claude-sonnet-5-5)" = 0 ] || fail '⑥ 고정 모델과 같은 인자가 막힘'
-for m in opus haiku sonnet claude-opus-5-5; do
+[ "$(agent_call frontend sonnet)" = 0 ] || fail '⑥ 고정 모델과 같은 인자가 막힘'
+for m in opus haiku claude-sonnet-5-5 claude-opus-5-5; do
     [ "$(agent_call frontend "$m")" = 2 ] || fail "⑥ frontend가 $m로 바뀜"
 done
 [ "$(agent_call frontend '' claude-opus-5-5)" = 2 ] || fail '⑥ CLAUDE_CODE_SUBAGENT_MODEL 덮어쓰기가 통과함'
-[ "$(agent_call frontend '' claude-sonnet-5-5)" = 0 ] || fail '⑥ 같은 모델의 전역 지정이 막힘'
+[ "$(agent_call frontend '' sonnet)" = 0 ] || fail '⑥ 같은 모델의 전역 지정이 막힘'
 [ "$(agent_call backend opus)" = 0 ] || fail '⑥ 고정하지 않은 자식의 model 인자가 막힘'
-grep -qx 'model: claude-sonnet-5-5' "$repo_dir/.claude/agents/frontend.md" || fail '⑥ frontend 정의의 모델 고정 없음'
+grep -qx 'model: sonnet' "$repo_dir/.claude/agents/frontend.md" || fail '⑥ frontend 정의의 모델 고정 없음'
 # 고정값은 훅 cwd의 정의 파일 model: 줄을 따라간다.
 tmp_cwd="$(mktemp -d)"; mkdir -p "$tmp_cwd/.claude/agents"; printf -- '---\nmodel: claude-opus-5-5\n---\n' > "$tmp_cwd/.claude/agents/frontend.md"
 [ "$(python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Agent","cwd":sys.argv[1],"tool_input":{"subagent_type":"frontend","model":"claude-sonnet-5-5"}}))' "$tmp_cwd" | "$repo_dir/bin/child-guard" 2>/dev/null; echo $?)" = 2 ] || fail '⑥ cwd 정의의 고정 모델을 따르지 않음'

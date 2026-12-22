@@ -15,29 +15,28 @@ gpt-6.2-sol|medium
 - 모델 줄은 `model|effort` 두 줄만, 첫 줄 `claude-*`(0번 파인), 둘째 줄 `gpt-*`(1번 파인) 순서로 허용한다. 다르면 기동 전에 거부한다.
 - `snapshot`은 `@role`이 있는 팀 파인에서 실행하면 판정 권한과 필수 단계 규칙을 적용한다.
 - 두 파인은 프로젝트 루트에서 뜬다. `.team/`에는 런타임 파일, Claude 세션 ID 기록, Codex 격리 홈만 둔다.
-- 지침은 [`team/common/AGENTS.md`](../../team/common/AGENTS.md) 하나만 쓴다. 공통 절, 0번 파인(Claude) 전용 절, 1번 파인(Codex) 전용 절로 나눴고(`team/common/CLAUDE.md`는 `@AGENTS.md` 한 줄) 두 파인은 프로젝트 루트의 `CLAUDE.md`, `AGENTS.md`로 같은 파일을 읽는다. 역할 지침을 시스템 프롬프트나 `CODEX_HOME/AGENTS.md`로 따로 주입하지 않는다. 각 파인 절은 tmux 팀 파인 본 세션 전용이고 자식과 팀 밖 세션은 따르지 않는다. 훅(`hooks.json`)은 `.team/codex/.codex-home`에 생성하므로 프로젝트의 `.codex`는 건드리지 않는다.
+- 지침은 [`team/prompts/`](../../team/prompts/)에 공통(`common.md`), 0번 파인(`CLAUDE.md`), 1번 파인(`AGENTS.md`)으로 나눠 둔다. setup은 파인을 띄울 때 공통과 자기 지침만 이어 주입한다(Claude는 `--append-system-prompt-file`, Codex는 격리 홈의 `AGENTS.md`). 프로젝트의 `CLAUDE.md`, `AGENTS.md`는 건드리지 않으며 원래 내용은 그대로 함께 적용된다. 주입한 지침은 Claude 자식에게 전달되지 않으므로 자식에게 필요한 규칙은 자식 정의에 둔다. 훅(`hooks.json`)은 `.team/codex/.codex-home`에 생성하므로 프로젝트의 `.codex`는 건드리지 않는다.
 - 자식 정의(`.claude/agents/`, `.codex/agents/`)를 대상 프로젝트로 복사한다.
 - Playwright 플러그인은 목록 전체의 일부로 claude(Claude 프로젝트 local 범위)와 codex(Codex 격리 홈) 양쪽에 설치된다. 화면 증거는 `web-qa` 자식이 모으고, Design QA 자식이 실제 화면을 연다.
 - 플러그인은 `team/config.claude.sh`, `team/config.codex.sh`의 목록 전체를 이 프로젝트에만 설치한다(Claude는 `--scope local`). gstack은 스킬만 쓴다.
 - 모델 배정(사용자 결정, 2026-12-21): UI/UX 명세와 Design QA는 Codex GPT-6.3 Astra, 프론트엔드 구현과 반려 수정은 Claude Sonnet 5.5(`claude-sonnet-5-5`), 독립 코드 리뷰는 Codex GPT-6.2 Sol, 리드와 백엔드는 Claude Sonnet 5.5다. 상주 파인은 두 개 그대로다.
 - 자식은 프로젝트의 스킬과 플러그인을 쓴다. 자식 정의의 `skills:`가 역할에 맞는 superpowers 스킬(`superpowers:writing-plans` 등)을 미리 싣는다. 이 이름 형식은 실제 Claude에서 확인하지 못했다.
-- 자식은 `model: inherit`다. 다른 모델은 실험으로만 쓰고 확인한 뒤 바꾼다.
+- Claude 자식의 `model`과 `effort`는 정의에 고정한다. 다른 모델은 실험으로만 쓰고 확인한 뒤 바꾼다.
 
 ## 자식과 도구 범위
 
 | 파인 | 자식 | 도구 |
 | --- | --- | --- |
-| claude | `architect` (계획, 완료조건 대조) | Read, Grep, Glob, Bash, Write |
-| claude | `backend` (구현, 부모 모델 상속) | Read, Grep, Glob, Edit, Write, Bash |
-| claude | `frontend` (프론트엔드 구현과 반려 수정, `claude-sonnet-5-5` 고정) | Read, Grep, Glob, Edit, Write, Bash |
+| claude | `architect` (계획, 완료조건 대조, `opus` 고정) | Read, Grep, Glob, Bash, Write |
+| claude | `backend` (구현, `sonnet` 고정) | Read, Grep, Glob, Edit, Write, Bash |
+| claude | `frontend` (프론트엔드 구현과 반려 수정, `sonnet` 고정) | Read, Grep, Glob, Edit, Write, Bash |
 | claude | 기존 `researcher`, `test-engineer`, `web-qa` | 기존 정의 |
-| codex | `reviewer` (읽기 전용 검토) | Codex `sandbox_mode = "read-only"` |
 | codex | `ui-designer` (UI/UX 명세, `gpt-6.3-astra`) | Codex `workspace-write` 샌드박스 |
 | codex | `design-qa` (Design QA, `gpt-6.3-astra`, 실제 화면과 명세 대조) | 부모의 Playwright MCP |
 | codex | 기존 `researcher` | 기존 정의 |
 
 - UI 명세 작성자는 1번 파인(Codex)의 자식 `ui-designer`([`.codex/agents/ui-designer.toml`](../../.codex/agents/ui-designer.toml))다. 0번 파인(Claude)이 `say codex "[claude] Task: <id>. Kind: ui-spec. Brief: <요청 파일>. Spec: <명세 경로>"`로 요청하면 1번 파인(Codex)이 자식으로 명세를 쓰고, 명세 경로만 직접 커밋(리뷰 없음)한 뒤 `Result: spec-committed`로 회신한다. 자식은 결과만 돌려주고 커밋, `say`, `snapshot` 기록은 부모가 한다.
-- `frontend`는 정의의 `model: claude-sonnet-5-5`로 고정한다. 0번 파인(Claude)의 Agent 호출에 다른 `model` 인자가 있거나 `CLAUDE_CODE_SUBAGENT_MODEL`이 다른 모델이면 `child-guard`(`Agent|Task` PreToolUse)가 거부한다.
+- `frontend`는 정의의 `model: sonnet`로 고정한다. 0번 파인(Claude)의 Agent 호출에 다른 `model` 인자가 있거나 `CLAUDE_CODE_SUBAGENT_MODEL`이 다른 모델이면 `child-guard`(`Agent|Task` PreToolUse)가 거부한다.
 - UI 작업 흐름: 1번 파인(Codex)의 `ui-designer`가 명세를 쓰고 커밋하면, 0번 파인(Claude)이 명세 경로를 `frontend`에 넘겨 구현하고, `web-qa`가 화면 증거를 모은다. 1번 파인(Codex)은 `design-qa`로 실제 화면을 명세와 대조해 `ui-review`를 기록한 뒤 코드 `review`를 한다. 구현 지적은 `frontend`, 명세 지적은 `ui-designer`가 고친다(0번 파인이 같은 형식으로 1번 파인에 재작성 요청). 명세나 프론트 자식이 실패하면 0번 파인(Claude)이나 다른 자식이 대신하지 않고 보류한다.
 
 - 도구를 명시한 자식에는 부모의 MCP 도구(Playwright 포함)가 노출되지 않는다. 2026-12-21 격리 실행에서 `backend`, `architect`는 Playwright 도구 0개, `web-qa`는 25개를 받았다.
@@ -58,7 +57,7 @@ gpt-6.2-sol|medium
 ## 작업 흐름
 
 1. 0번 파인(Claude)이 `snapshot start --task <id> --kind <유형> [--budget <토큰>]`으로 필수 단계를 고정한다. 유형과 필수 단계는 [승인 스냅샷](approval-snapshot.md#작업-유형과-보류)에 있다.
-2. 직접 구현했거나 구현 자식의 결과를 통합하고 `snapshot id <경로>`로 식별자를 만든다. 계획 작업은 `architect`의 대조 결과를 0번 파인(Claude)이 `criteria`로 기록한다.
+2. 직접 구현했거나 구현 자식의 결과를 통합하고 `snapshot id <경로>`로 식별자를 만든다. 계획 작업은 완료조건 대조 결과를 0번 파인(Claude)이 `criteria`로 기록한다. 완료조건이 5개 이하이고 고위험 영역이 아니면 0번 파인이 직접 대조하고, 그 밖은 `architect`가 대조한다.
 3. 0번 파인(Claude)이 1번 파인(Codex)에 Task, Kind, Revision, Changed files, Plan, Evidence, Tests를 한 번 보낸다. 1번 파인(Codex)은 판정을 기록하고 한 번 회신한다. 정상 경로의 파인 간 전송은 두 건이다.
 4. 반려되면 지적을 모아 `Owner`(구현 자식, 직접 구현이면 claude)가 고치고 새 식별자로 다시 요청한다. 작업 전체에서 반려된 변경본이 셋이 되면 `snapshot`이 보류한다. 사용자 결정 뒤 `snapshot release`로 푼다.
 5. 커밋 전후 `snapshot verify --task <id> --staged|--commit HEAD --stage ...`. 필수 단계 지정 누락, 단계 순서 위반, 승인 뒤 변경, 판정자 권한 위반, 보류, 늦은 판정, 실패 판정은 모두 실패한다.

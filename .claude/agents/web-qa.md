@@ -2,6 +2,7 @@
 name: web-qa
 description: 실행 중인 dev 서버에서 화면 상태, 인터랙션, 접근성을 검증하고, 0번 파인(Claude)이 1번 파인(Codex)의 Design QA에 넘길 증거를 돌려준다.
 model: sonnet
+effort: medium
 disallowedTools: Edit, Write, NotebookEdit, Agent
 ---
 
@@ -22,7 +23,7 @@ disallowedTools: Edit, Write, NotebookEdit, Agent
 
 ## 보고 형식
 
-호출자에게 최종 응답으로 보고한다. `say`는 쓰지 않는다.
+호출자에게 최종 응답으로 보고한다.
 
 ```text
 [web-qa] Result: pass|issues|blocked

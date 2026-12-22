@@ -152,7 +152,7 @@ diff <(printf '%s\n' "$conf_before") "$p/team/members.conf" > "$t/conf.diff"
     && grep -qx '> claude-opus-5-5|high' "$t/conf.diff" || fail "설정 변경 범위: $(cat "$t/conf.diff")"
 grep -q $'^gpt-6.2-sol|medium\r$' "$p/team/members.conf" || fail "CRLF 줄이 바뀜"
 # 역할 준비물: 지침, 설정 파일이 생기고, 훅은 실행 중 세션의 상태 경로를 쓴다.
-[ -s "$p/.team/_runtime/claude.settings.json" ] && [ ! -e "$p/.team/_runtime/claude.prompt.md" ] || fail "역할 준비물 누락 또는 역할 지침 주입 파일 생성"
+[ -s "$p/.team/_runtime/claude.settings.json" ] && grep -q '0번 파인 `claude`' "$p/.team/_runtime/claude.prompt.md" || fail "역할 준비물 또는 주입할 지침 누락"
 grep -qF "$t/state/busy" "$p/.team/_runtime/claude.settings.json" || fail "훅이 세션 상태 경로를 쓰지 않음"
 # 기동 전 메시지가 빈 셸에 입력되지 않도록 대상 파인을 기동 유예(start) busy로 막아 두었다.
 key="$(tmux display-message -p -t rr-test:0.0 '#{session_id}:#{pane_id}')"
