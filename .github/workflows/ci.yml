@@ -18,7 +18,15 @@ jobs:
           status=0
           for t in tests/*_test.sh; do
             echo "::group::$t"
-            bash "$t" || { echo "::error::$t failed"; status=1; }
+            log=$(mktemp) trace=$(mktemp)
+            if BASH_XTRACEFD=9 PS4='+L${LINENO}: ' bash -x "$t" > "$log" 2>&1 9> "$trace"; then
+              cat "$log"
+            else
+              cat "$log"
+              # 로그는 권한이 있어야 받는다. 실패 지점을 annotation에도 남긴다.
+              echo "::error::$t failed%0A$({ tail -n 15 "$log"; tail -n 8 "$trace"; } | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')"
+              status=1
+            fi
             echo "::endgroup::"
           done
           exit $status
