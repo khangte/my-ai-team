@@ -1,7 +1,7 @@
 """프로젝트와 세션에 속한 전송 실패를 기록하고 조회한다.
 
 재제출 표식은 실패 기록 옆 retried/<실패 ID> 파일이다. O_EXCL로 만들어 같은 실패가 두 번 재제출되지 않는다.
-예전 항목에는 message_id·reason·attempts가 없을 수 있다(그때는 모두 재시도 소진 실패였다).
+예전 항목에는 message_id, reason, attempts가 없을 수 있다(그때는 모두 재시도 소진 실패였다).
 """
 
 import datetime
@@ -99,12 +99,13 @@ elif action == "list":
         status = entry.get("reason", "retries_exhausted")
         new_id = retried_to(entry["id"])
         if new_id:
-            status += f" · 재제출됨 → {new_id}"
-        print(f'{entry["id"]} · {entry["role"]} · {entry["time"]} · {status} · {message}')
+            status += f", 재제출됨 → {new_id}"
+        print(f'{entry["id"]}, {entry["role"]}, {entry["time"]}, {status}, {message}')
 elif action == "get":
     for entry in entries:
         if entry["id"] == args[0]:
-            print(entry["role"], entry["message"], sep="\n")
+            # 셋째 줄 이후가 본문이다. message_id가 없는 예전 항목은 "-"다.
+            print(entry["role"], entry.get("message_id", "-"), entry["message"], sep="\n")
             break
     else:
         sys.exit("이 프로젝트와 세션에 해당하는 실패 ID가 없습니다.")

@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# tmux 기반 Claude/Codex 팀 구성. 역할·모델은 team/members.conf에서 설정한다.
+# tmux 기반 Claude/Codex 팀 구성. 역할, 모델은 team/members.conf에서 설정한다.
 # 사용: ./setup-team.sh [프로젝트_경로]
 # 경로 생략 시 $PROJECT_DIR, 그것도 없으면 현재 디렉터리를 사용한다.
 
 set -e
 
-# 연관 배열·mapfile·${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
+# 연관 배열, mapfile, ${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "bash 4+ 필요 (현재 $BASH_VERSION). macOS는 install/mac.sh 안내대로 Homebrew bash로 실행하세요." >&2; exit 1; }
-
-# team/roles/{role}.md 지침 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
+# team/ 기본 구성 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
+# team/{role}.md 지침 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEAM_DIR="$SCRIPT_DIR/team"
-BIN_DIR="$SCRIPT_DIR/bin"   # say·log-hook — 오버라이드 대상이 아닌 고정 스크립트
+BIN_DIR="$SCRIPT_DIR/bin"   # say, log-hook — 오버라이드 대상이 아닌 고정 스크립트
 
-# 인자 파싱·members.conf 파서·latest_nvm_bin·GREEN/YELLOW/NC를 설치 스크립트와 공유한다.
+# 인자 파싱, members.conf 파서, latest_nvm_bin, GREEN/YELLOW/NC를 설치 스크립트와 공유한다.
 source "$SCRIPT_DIR/lib/setup-common.sh"
 RED='\033[0;31m'
 
 # ── PATH 보강 ─────────────────────────────────────────────
-# 비대화형 셸에서도 파인과 훅이 node·python3를 찾도록 PATH를 보강한다.
-# macOS 전용(Linux/WSL의 우선순위는 그대로): Homebrew bash(bin/say의 env bash)와 GNU coreutils(timeout·realpath·sort -V)를 시스템 디렉터리보다 앞에 둔다.
+# 비대화형 셸에서도 파인과 훅이 node, python3를 찾도록 PATH를 보강한다.
+# macOS 전용(Linux/WSL의 우선순위는 그대로): Homebrew bash(bin/say의 env bash)와 GNU coreutils(timeout, realpath, sort -V)를 시스템 디렉터리보다 앞에 둔다.
 # Homebrew 접두사는 HOMEBREW_PREFIX(없으면 Apple Silicon 기본값)를 따른다.
 BREW_FIRST=""
 if [ "$(uname -s)" = Darwin ]; then
@@ -32,10 +32,10 @@ fi
 PATH="$BREW_FIRST$PATH"   # latest_nvm_bin의 sort -V가 GNU 판을 쓰도록 먼저 반영
 NVM_BIN="$(latest_nvm_bin)"
 export PATH="$BREW_FIRST$HOME/.local/bin:$HOME/.bun/bin:${NVM_BIN:+$NVM_BIN:}/usr/local/bin:/usr/bin:/bin:$PATH"
-# 파인·run-shell·세션 환경에 그대로 넘길 PATH. 기존 tmux 서버의 최소 PATH에 의존하지 않게 한다.
+# 파인, run-shell, 세션 환경에 그대로 넘길 PATH. 기존 tmux 서버의 최소 PATH에 의존하지 않게 한다.
 TEAM_PATH="$BIN_DIR:${NVM_BIN:+$NVM_BIN:}$PATH"
 
-# say·훅이 공유하는 상태 경로. 공용 /tmp 대신 사용자 전용 경로를 쓰고 SAY_* 환경변수로 덮어쓸 수 있다.
+# say, 훅이 공유하는 상태 경로. 공용 /tmp 대신 사용자 전용 경로를 쓰고 SAY_* 환경변수로 덮어쓸 수 있다.
 STATE_ROOT="$HOME/.cache"
 BUSY_STATE_DIR="${SAY_BUSY_DIR:-$STATE_ROOT/team-busy}"
 REPORT_STATE_DIR="${SAY_REPORT_DIR:-$STATE_ROOT/team-say}"
@@ -74,29 +74,8 @@ if [ -n "$dup_roles" ]; then
 fi
 
 # ── 역할 하나 재기동(선택, bin/team restart-role) ─────────────
-# TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비·재기동한다.
-# 아래 준비·기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다. team-lead 팀원 표는 전체 명단을 쓴다.
-TEAM_MEMBER_NAMES=("${MEMBER_NAMES[@]}")
-# 개명 전 역할 이름은 지침·플러그인·인계 표를 찾지 못한 채 뜨므로 막고, 남은 사용자 지침 파일은 새 이름으로 옮기도록 알린다.
-declare -A RENAMED_ROLES=([lead]=team-lead [writer]=tech-writer [verifier]=doc-verifier [reviewer]=code-reviewer
-    [uiux]=uiux-designer [frontend]=frontend-developer [backend]=backend-developer)
-old_roles=""
-for old in "${!RENAMED_ROLES[@]}"; do
-    printf '%s\n' "${MEMBER_NAMES[@]}" | grep -qxF "$old" && old_roles+=" $old→${RENAMED_ROLES[$old]}"
-    for old_file in "team/roles/$old.md" "team/$old.md"; do
-        [ ! -f "$PROJECT_DIR/$old_file" ] ||
-            echo -e "${YELLOW}⚠️  $old_file은 더 이상 읽지 않습니다. ${old_file%/*}/${RENAMED_ROLES[$old]}.md로 이름을 바꾸세요.${NC}" >&2
-    done
-done
-if [ -n "$old_roles" ]; then
-    echo -e "${RED}❌ 역할 이름이 바뀌었습니다:${old_roles}. $members_file의 역할 이름을 바꾸세요.${NC}" >&2
-    exit 1
-fi
-# team-lead는 필수이며 첫 행(0번 파인)에만 둔다. say의 team-lead 주소·보고·커밋 권한이 이 파인에 묶인다.
-if [ "${TEAM_MEMBER_NAMES[0]}" != team-lead ] || printf '%s\n' "${TEAM_MEMBER_NAMES[@]:1}" | grep -qx team-lead; then
-    echo -e "${RED}❌ team-lead는 필수이며 첫 행(0번 파인)에만 둘 수 있습니다. $members_file을 확인하세요.${NC}" >&2
-    exit 1
-fi
+# TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비, 재기동한다.
+# 아래 준비, 기동 루프가 대상 역할만 돌도록 멤버 배열을 그 역할 하나로 좁힌다.
 RESTART_ROLE="${TEAM_RESTART_ROLE:-}"
 RESTART_INDEX="" RESTART_PANE=""
 if [ -n "$RESTART_ROLE" ]; then
@@ -117,9 +96,6 @@ fi
 # 혼합 팀에서는 실제 배정된 공급자 모두를 준비한다. 공급자 값은 load_team_members가 검증한다.
 declare -A USED_AGENTS=()
 for a in "${MEMBER_AGENTS[@]}"; do USED_AGENTS["$a"]=1; done
-
-# 공급자 하나만 쓰는 팀에서도 배분표 조회가 성립하도록 빈 배열을 먼저 둔다. 구성 파일이 값을 채운다.
-declare -A CLAUDE_SUPERPOWERS_SKILL_SETS=() CODEX_SUPERPOWERS_SKILL_SETS=() CLAUDE_GSTACK_SKILL_SETS=() CODEX_GSTACK_SKILL_SETS=()
 
 for agent in "${!USED_AGENTS[@]}"; do
     # 프로젝트에 없는 배열이 기본값으로 남지 않도록 구성 파일을 병합하지 않는다.
@@ -146,14 +122,15 @@ wait_for_pane() {
 
 # ── 유틸: Claude 준비 완료까지 대화상자 응답 + 대기 ─────────
 wait_claude_ready() {
-    # 폴더 신뢰·약관·외부 CLAUDE.md import 대화상자에 응답하며 입력 화면이 뜰 때까지 기다린다.
+    # 폴더와 저장소 신뢰, 약관, 외부 CLAUDE.md import 대화상자에 응답하며 입력 화면이 뜰 때까지 기다린다.
     # 이미 처리된 대화상자는 기다리지 않고, 시간 초과면 1을 반환한다.
     local pane="$1" timeout="${2:-60}" waited=0 screen
     while [ "$waited" -lt "$timeout" ]; do
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
         # 낮은 pane에선 대화상자 제목이 잘리므로 선택지 문구로 판별한다.
-        if grep -q "trust this folder\|I accept\|disable external imports" <<< "$screen"; then
-            # 선택 표시(❯) 줄이 이미 Yes면 Enter만, 아니면(No·exit가 기본인 화면) Down 후 Enter.
+        # Claude 2.1.353은 "Trust this repository?"처럼 대문자로 시작하고, 낮은 파인에서는 Yes 줄이 잘린다.
+        if grep -qi "trust this folder\|trust this repository\|I accept\|disable external imports" <<< "$screen"; then
+            # 선택 표시(❯) 줄이 이미 Yes면 Enter만, 아니면(No, exit가 기본인 화면) Down 후 Enter.
             if ! grep '❯' <<< "$screen" | grep -q "Yes"; then
                 tmux send-keys -t "$pane" Down
                 sleep 0.5
@@ -168,84 +145,22 @@ wait_claude_ready() {
     return 1
 }
 
-# ── 유틸: 플러그인 설치·필요 여부 판별 (Claude·Codex 대칭) ──
-plugin_skill_set() {
-    # 사용법: plugin_skill_set <CLAUDE|CODEX> <플러그인> <역할>
-    # 역할별 스킬 배분이 있는 플러그인은 superpowers뿐이다. 그 외 플러그인은 빈 값.
-    [ "$2" = superpowers ] || return 0
-    if [ "$1" = CLAUDE ]; then
-        printf '%s' "${CLAUDE_SUPERPOWERS_SKILL_SETS[$3]:-}"
-    else
-        printf '%s' "${CODEX_SUPERPOWERS_SKILL_SETS[$3]:-}"
-    fi
-}
-
-role_in() {
-    # 사용법: role_in <역할 목록|*> <역할>
-    # 목록이 *이거나 공백 구분 목록에 역할이 있으면 0을 반환한다.
-    [ "$1" = "*" ] || [[ " $1 " == *" $2 "* ]]
-}
-
-provider_plugin_roles() {
-    # 사용법: provider_plugin_roles <claude|codex> <plugin@marketplace>
-    # 플러그인 배정 역할 중 그 공급자로 기동하는 역할만 공백 구분으로 출력한다.
-    local provider="$1" i roles out=""
-    local -n plugin_roles="${provider^^}_PLUGIN_ROLES"
-    roles="${plugin_roles[$2]:-}"
-    for ((i = 0; i < PANE_COUNT; i++)); do
-        if [ "${MEMBER_AGENTS[$i]}" = "$provider" ] && role_in "$roles" "${MEMBER_NAMES[$i]}"; then
-            out+=" ${MEMBER_NAMES[$i]}"
-        fi
-    done
-    printf '%s' "${out# }"
-}
-
-provider_plugin_needed() {
-    # 사용법: provider_plugin_needed <claude|codex> <plugin@marketplace>
-    # 그 공급자 파인이 플러그인을 활성화하거나 선택 스킬의 원본으로 쓰면 0을 반환한다.
-    local provider="$1" key="$2" i role roles
-    local -n plugin_roles="${provider^^}_PLUGIN_ROLES"
-    roles="${plugin_roles[$key]:-}"
-    for ((i = 0; i < PANE_COUNT; i++)); do
-        [ "${MEMBER_AGENTS[$i]}" = "$provider" ] || continue
-        role="${MEMBER_NAMES[$i]}"
-        if role_in "$roles" "$role"; then
-            return 0
-        fi
-        if [ -n "$(plugin_skill_set "${provider^^}" "${key%@*}" "$role")" ]; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-claude_plugin_dir() {
-    # 사용법: claude_plugin_dir <plugin@marketplace>
-    # 설치 명세에 있고 plugin.json이 실제로 있는 설치 경로를 출력한다. 없으면 1.
-    # 빈 캐시 디렉터리는 설치로 보지 않는다. 같은 이름이라도 명세에 있는 설치본만 쓴다.
-    python3 -I - "$HOME/.claude/plugins/installed_plugins.json" "$1" <<'PY'
-import json
-import os
-import sys
-
+# ── 유틸: 플러그인 설치 여부 판별 (Claude, Codex 대칭) ──
+claude_plugin_installed() {
+    # 사용법: claude_plugin_installed <plugin@marketplace>
+    # 이 프로젝트의 local 범위로 설치돼 활성화돼 있으면 0을 반환한다. 다른 범위(user 등)의 설치본은 세지 않는다.
+    (cd "$PROJECT_DIR" && claude plugin list --json 2>/dev/null) | python3 -I -c '
+import json, os, sys
 try:
-    with open(sys.argv[1]) as f:
-        plugins = json.load(f)["plugins"]
-except (OSError, ValueError, KeyError):
+    plugins = json.load(sys.stdin)
+except ValueError:
     sys.exit(1)
-key = sys.argv[2]
-name = key.split("@")[0]
-# CLI 버전에 따라 같은 플러그인이 다른 마켓플레이스 키로 등록된다(예: superpowers).
-# 요청한 키를 먼저 보고, 없으면 같은 이름의 다른 키에서 찾는다.
-candidates = [key] + sorted(k for k in plugins if k != key and k.split("@")[0] == name)
-for candidate in candidates:
-    for entry in plugins.get(candidate, []):
-        path = entry.get("installPath", "")
-        if os.path.isfile(os.path.join(path, ".claude-plugin", "plugin.json")):
-            print(path)
-            sys.exit(0)
-sys.exit(1)
-PY
+project = os.path.realpath(sys.argv[1])
+for p in plugins:
+    if (p.get("id") == sys.argv[2] and p.get("scope") == "local" and p.get("enabled")
+            and os.path.realpath(p.get("projectPath") or "/nonexistent") == project):
+        sys.exit(0)
+sys.exit(1)' "$PROJECT_DIR" "$1"
 }
 
 codex_plugin_cache() {
@@ -261,24 +176,37 @@ codex_plugin_cache() {
     dirname "$(dirname "$manifest")"
 }
 
-# ── 유틸: Stop 시점 종료 신호 커맨드 조립 (Claude·Codex 공용) ──
+# ── 유틸: Stop 시점 종료 신호 커맨드 조립 (Claude, Codex 공용) ──
 stop_hook_cmd_for_role() {
-    # team-lead 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
+    # claude 자기 보고를 제외한 종료 명령을 STOP_HOOK_CMD에 담는다.
     local role="$1" pane_id="$2" state_key="$3"
     # watcher가 종료돼도 입력창 준비 후 tmux 서버가 큐를 다시 가동한다.
     local drain_inner
     drain_inner="export PATH=$(shell_quote "${TEAM_PATH:-$PATH}"); $(say_state_exports); sleep 1; $(shell_quote "$BIN_DIR/say") --drain-one $(shell_quote "${SESSION}:0.${pane_id#*.}")"
     local drain_cmd="tmux run-shell -b $(shell_quote "$drain_inner")"
-    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다.
-    BUSY_START_CMD="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' hook > $(shell_quote "$BUSY_STATE_DIR/${state_key}") && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
-    # /clear·/compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
-    BUSY_CLEAR_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}")"
+    # 훅을 만드는 시점의 서버와 파인 세대를 명령에 고정한다. 파인이 교체되면 새 훅이 새 세대로 다시 만들어진다.
+    local gens pane_gen marker
+    gens="$(tmux display-message -p -t "${SESSION}:0.${pane_id#*.}" '#{pid}:#{start_time} #{pane_pid}' 2>/dev/null || true)"
+    [[ "$gens" =~ ^[0-9]+:[0-9]+\ [0-9]+$ ]] || gens=""
+    pane_gen="${gens#* }"
+    marker="$(shell_quote "$BUSY_STATE_DIR/${state_key}")"
+    # 턴 시작에 busy 마커를 만들고 이전 보고 마커를 비운다. 세대를 함께 남겨 say가 이전 서버나 교체 전 파인의 마커를 격리하게 한다.
+    BUSY_START_CMD="mkdir -p $(shell_quote "$BUSY_STATE_DIR") && printf '%s\n' $(shell_quote "hook ${gens:--}") > $marker && touch $(shell_quote "$BUSY_STATE_DIR/${state_key}.submit-observed") && rm -f $(shell_quote "$REPORT_STATE_DIR/${state_key}")"
+    # /clear와 /compact는 Stop 훅 없이 끝날 수 있으므로 SessionStart에서도 마커를 지운다.
+    # 교체 전 파인의 늦은 해제가 새 파인의 busy를 지우지 않도록, 다른 파인 세대가 기록한 마커는 남긴다.
+    if [ -n "$gens" ]; then
+        BUSY_CLEAR_CMD="{ read -r _ _ p 2>/dev/null < $marker; case \"\${p:--}\" in -|$pane_gen) rm -f $marker ;; esac; }"
+    else
+        BUSY_CLEAR_CMD="rm -f $marker"
+    fi
     # say가 남긴 제출 기록과 받은 prompt가 같으면 수신 확인으로 옮긴다. stdout에는 쓰지 않는다.
     RECEIPT_CMD="python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") confirm $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key")"
+    # 이번 턴이 받은 say 요청을 원장에 종료로 남긴다. 참고 알림(note)만 받은 턴이면 note=1이 되어 미보고 신호를 생략한다.
+    local finish_cmd="note=; python3 -I $(shell_quote "$BIN_DIR/../lib/team-receipt.py") finish $(shell_quote "$BUSY_STATE_DIR") $(shell_quote "$state_key") $(shell_quote "${pane_gen:--}") && note=1"
     # Codex Interrupt 훅이 미보고 신호 없이 큐만 다시 흘리도록 drain 명령만 따로 내보낸다.
     STOP_DRAIN_CMD="$drain_cmd"
-    if [ "$role" = team-lead ]; then
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); ${drain_cmd}"
+    if [ "$role" = claude ]; then
+        STOP_HOOK_CMD="$BUSY_CLEAR_CMD; $finish_cmd; ${drain_cmd}"
     else
         # 보고 마커는 턴마다 소비한다.
         # 에이전트(훅의 $PPID)에 최근(기본 600초 미만) 시작한 셸 자식이 있으면 작업 중이므로 신호를 생략한다. 완료 후 다음 턴 종료 때 다시 판정된다.
@@ -286,7 +214,7 @@ stop_hook_cmd_for_role() {
         local marker="$REPORT_STATE_DIR/${state_key}"
         # 잘못된 값이 훅 전체의 구문 오류가 되지 않도록 숫자만 받는다.
         local max_age="${STOP_CHILD_MAX_AGE:-600}"; [[ "$max_age" =~ ^[0-9]+$ ]] || max_age=600
-        STOP_HOOK_CMD="rm -f $(shell_quote "$BUSY_STATE_DIR/${state_key}"); if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:team-lead") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
+        STOP_HOOK_CMD="$BUSY_CLEAR_CMD; $finish_cmd; if [ -f $(shell_quote "$marker") ]; then rm -f $(shell_quote "$marker"); elif [ -n \"\$note\" ]; then :; elif $(shell_quote "$BIN_DIR/stop-children") \$PPID \$\$ $(shell_quote "$max_age") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR"); then :; else $(shell_quote "$BIN_DIR/say") $(shell_quote "${SESSION}:claude") $(shell_quote "[${role}] (자동) 파인 :${pane_id} 응답 종료 — 미보고 시 확인 필요"); fi; ${drain_cmd}"
     fi
 }
 
@@ -297,7 +225,7 @@ pane_state_key() {
     printf '%s' "${state//[^0-9A-Za-z]/_}"
 }
 
-# ── 유틸: 플러그인 스킬을 역할 스킬 디렉터리에 링크 ──────────
+# ── 유틸: Codex 홈의 생성 파일 소유 기록 ──────────────────
 team_owned_record() {
     # 사용법: team_owned_record <역할 디렉터리> <L|F> <상대경로> <값>
     # 도구가 만든 항목을 역할 디렉터리의 소유 기록에 남긴다. 링크(L)는 대상 경로,
@@ -330,41 +258,42 @@ team_owned_clean() {
     rm -f "$dir/.ai-setup-owned"
 }
 
-link_owned_skill() {
-    # 사용법: link_owned_skill <대상> <링크 경로> <역할 디렉터리>
-    # 스킬 링크를 만들고 소유 기록에 남긴다. 같은 경로에 이미 있는 항목은 사용자 것으로
-    # 보고 덮어쓰지 않는다(같은 대상을 가리키는 링크는 그대로 쓰고, 그 외는 1을 반환한다).
-    local target="$1" link="$2" dir="$3"
+link_skill() {
+    # 사용법: link_skill <대상> <링크 경로>
+    # 스킬 링크를 만든다. 같은 대상을 가리키는 링크가 이미 있으면 "이미 있음"만 알리고 0을 반환한다.
+    # 같은 경로의 다른 항목은 사용자 것이므로 덮어쓰지 않고 1을 반환한다.
+    local target="$1" link="$2"
     if [ -L "$link" ] && [ "$(realpath "$link" 2>/dev/null)" = "$target" ]; then
+        echo "  ℹ️  ${link#"$PROJECT_DIR"/} 이미 있음"
         return 0
     fi
     if [ -e "$link" ] || [ -L "$link" ]; then
-        echo -e "${YELLOW}  ⚠️  $role: '${link#"$dir"/}'에 기존 항목이 있어 덮어쓰지 않습니다 (사용자 항목 보존)${NC}" >&2
+        echo -e "${YELLOW}  ⚠️  '${link#"$PROJECT_DIR"/}'에 기존 항목이 있어 덮어쓰지 않습니다 (사용자 항목 보존)${NC}" >&2
         return 1
     fi
     mkdir -p "$(dirname "$link")"
     ln -s "$target" "$link"
-    team_owned_record "$dir" L "${link#"$dir"/}" "$target"
 }
 
-link_plugin_skills() {
-    # 사용법: link_plugin_skills <플러그인> <스킬 루트> <스킬>...
-    local plugin="$1" root="$2" skill src
+link_gstack_skills() {
+    # 사용법: link_gstack_skills <스킬 루트> <링크 디렉터리> <스킬>...
+    # 루트의 스킬 디렉터리를 링크 디렉터리에 연결한다. 프로젝트 안이면 git 로컬 제외 목록에도 올린다.
+    local root="$1" dest="$2" skill src
     shift 2
     for skill in "$@"; do
         case "$skill" in
             ""|.|..|*/*)
-                echo -e "${YELLOW}  ⚠️  $role: $plugin 스킬 이름 오류: $skill${NC}" >&2
+                echo -e "${YELLOW}  ⚠️  gstack 스킬 이름 오류: $skill${NC}" >&2
                 continue
                 ;;
         esac
         src="$root/$skill"
-        if [ -z "$root" ] || [ ! -f "$src/SKILL.md" ]; then
-            echo -e "${YELLOW}  ⚠️  $role: $plugin에 스킬 '$skill'이 없습니다.${NC}" >&2
+        if [ ! -f "$src/SKILL.md" ]; then
+            echo -e "${YELLOW}  ⚠️  gstack에 스킬 '$skill'이 없습니다.${NC}" >&2
             continue
         fi
-        link_owned_skill "$(realpath "$src")" "$role_skills_dir/$skill" "$TEAM_SKILLS_ROOT/$role" || continue
-        granted+=("$plugin:$skill")
+        link_skill "$(realpath "$src")" "$dest/$skill" || continue
+        case "$dest" in "$PROJECT_DIR/.team"/*) ;; "$PROJECT_DIR"/*) git_exclude_add "/${dest#"$PROJECT_DIR"/}/$skill" ;; esac
     done
 }
 
@@ -375,238 +304,124 @@ shell_quote() {
     printf "'%s'" "${1//\'/$quote}"
 }
 
+git_exclude_add() {
+    # 사용법: git_exclude_add <패턴>
+    # 프로젝트 git 로컬 제외 목록(.git/info/exclude)에 한 줄을 올린다. git이 아니거나 이미 있으면 그대로 둔다.
+    local file
+    file="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude 2>/dev/null)" || return 0
+    file="$(cd "$PROJECT_DIR" && realpath -m "$file")"
+    mkdir -p "$(dirname "$file")"
+    grep -qxF "$1" "$file" 2>/dev/null || printf '%s\n' "$1" >> "$file"
+}
+
 say_state_exports() {
     # 파인 환경이 달라도 say와 훅이 같은 상태 경로를 쓰도록 export 문을 만든다.
     printf 'export SAY_BUSY_DIR=%s SAY_REPORT_DIR=%s SAY_QUEUE_DIR=%s' \
         "$(shell_quote "$BUSY_STATE_DIR")" "$(shell_quote "$REPORT_STATE_DIR")" "$(shell_quote "$QUEUE_STATE_DIR")"
 }
 
-# 사용법: fence_strip <파일> — 코드 펜스(``` 또는 ~~~, 3자 이상)를 제외한 비어 있지 않은 줄을 출력한다. 닫는 펜스는 같은 문자로 열 때보다 길거나 같아야 한다.
-fence_strip() {
-    awk '{ line = $0 }
-    match(line, /^[ \t]*(```+|~~~+)/) {
-    m = substr(line, RSTART, RLENGTH); gsub(/[ \t]/, "", m)
-    if (!f) { f = 1; c = substr(m, 1, 1); n = length(m); next }
-    rest = substr(line, RSTART + RLENGTH)
-    if (substr(m, 1, 1) == c && length(m) >= n && rest ~ /^[ \t]*$/) f = 0
-    next
-    }
-    !f && NF' "$1"
-}
-
-# ── 유틸: 공통 지침을 대상 프로젝트 파일에 병합 (Claude·Codex 공용) ──
-merge_team_md() {
-    # 사용법: merge_team_md <파일명> <마커 이름> <표시 이름>
-    # AGENTS.md는 내용을 병합하지 않고 커스터마이즈 지침 파일 경로를 가리키는 한 줄만 관리 블록에 쓴다.
-    # 프로젝트에 team/common/AGENTS.md가 있으면 그 파일을, 없으면 ai-setup 원본을 가리킨다.
-    # 그 밖의 파일(CLAUDE.md)은 team/common/<파일명> 전체를 병합한다.
-    if [ "$1" != AGENTS.md ]; then _merge_team_md_src "$@" "$SCRIPT_DIR/team/common/$1"; return; fi
-    # 이 저장소 자체의 AGENTS.md는 사람이 관리하는 한 줄 파일이므로 건드리지 않는다.
-    [ "$(realpath "$PROJECT_DIR")" != "$(realpath "$SCRIPT_DIR")" ] || return 0
-    # 프로젝트 AGENTS.md가 지침 원본(프로젝트 사본·ai-setup 원본)으로의 링크면 원본에 자기 참조를 쓰지 않는다.
-    local dst_real cand
-    # 예전 위치(team/project-root)의 ai-setup 원본을 가리키던 링크는 새 원본으로 다시 건다(옛 위치 폴백은 두지 않는다).
-    # 링크 텍스트가 상대 경로여도 링크 디렉터리 기준으로 풀어, 없어진 옛 디렉터리는 상위(team)만 realpath로 풀고 이름을 붙여 비교한다.
-    local old_tgt old_dir
-    if [ -L "$PROJECT_DIR/AGENTS.md" ]; then
-        old_tgt="$(readlink "$PROJECT_DIR/AGENTS.md")"
-        case "$old_tgt" in /*) ;; *) old_tgt="$PROJECT_DIR/$old_tgt" ;; esac
-        old_dir="$(realpath "$(dirname "$(dirname "$old_tgt")")" 2>/dev/null || true)"
-        [ -z "$old_dir" ] || old_tgt="$old_dir/$(basename "$(dirname "$old_tgt")")/$(basename "$old_tgt")"
-    fi
-    if [ -L "$PROJECT_DIR/AGENTS.md" ] && [ "$old_tgt" = "$(realpath "$SCRIPT_DIR/team")/project-root/AGENTS.md" ] &&
-        [ ! -e "$SCRIPT_DIR/team/project-root/AGENTS.md" ]; then
-        ln -sfn "$SCRIPT_DIR/team/common/AGENTS.md" "$PROJECT_DIR/AGENTS.md" || return 1
-        echo -e "${YELLOW}  ⚠️ AGENTS.md 링크를 team/common/AGENTS.md로 다시 걸었습니다${NC}"
-    fi
-    dst_real="$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || true)"
-    # 링크가 ai-setup 저장소 안의 어떤 파일을 가리키든(루트 AGENTS.md 포함) 공유 원본은 건드리지 않는다.
-    case "$dst_real" in "$(realpath "$SCRIPT_DIR")"/*) return 0 ;; esac
-    # 하드 링크 별칭까지 잡도록 경로가 아니라 같은 파일(-ef)인지 본다.
-    for cand in "$PROJECT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/team/common/AGENTS.md" "$SCRIPT_DIR/AGENTS.md"; do
-        [ ! "$PROJECT_DIR/AGENTS.md" -ef "$cand" ] || return 0
-        [ -z "$dst_real" ] || [ "$dst_real" != "$(realpath "$cand" 2>/dev/null || echo "$cand")" ] || return 0
+# ── 유틸: 파인 지침 (Claude, Codex 공용) ─────────────────────
+role_instructions() {
+    # 사용법: role_instructions <CLAUDE.md|AGENTS.md> — 공통 지침과 그 파인의 지침을 이어 출력한다.
+    # 파일마다 프로젝트의 team/prompts/에 같은 이름이 있으면 저장소 원본 대신 그 파일을 쓴다.
+    local name file
+    for name in common.md "$1"; do
+        file="$PROJECT_DIR/team/prompts/$name"
+        [ -f "$file" ] || file="$TEAM_DIR/prompts/$name"
+        if [ ! -f "$file" ]; then
+            echo -e "${RED}⚠️  지침 파일이 없습니다: $file${NC}" >&2
+            return 1
+        fi
+        cat "$file" && echo || return 1
     done
-    local ref="$SCRIPT_DIR/team/common/AGENTS.md" tmp rc
-    [ ! -f "$PROJECT_DIR/team/common/AGENTS.md" ] || ref="team/common/AGENTS.md"
-    tmp="$(mktemp)"; printf '팀 지침: `%s`\n' "$ref" > "$tmp"
-    _merge_team_md_src "$@" "$tmp" && rc=0 || rc=$?
-    rm -f "$tmp"; return "$rc"
 }
 
-_merge_team_md_src() {
-    # 사용법: _merge_team_md_src <파일명> <마커 이름> <표시 이름> <병합할 원본 파일>
-    # 사용자 내용은 보존하고 프로젝트 파일의 <!-- ai-setup:<마커>:start/end --> 블록만 갱신한다.
-    # 대상이 심볼릭 링크면 링크를 따라 실제 파일에 쓴다(링크는 유지).
-    local src="$4" link="$PROJECT_DIR/$1" dst
-    dst="$(realpath "$link" 2>/dev/null || echo "$link")"
-    [ -f "$src" ] || return 0
-    [ "$(realpath "$src")" != "$dst" ] || return 0
+remove_merged_team_blocks() {
+    # 예전 setup이 프로젝트 CLAUDE.md, AGENTS.md에 병합한 마커 블록을 지운다. 블록 밖 내용은 그대로 둔다.
+    # 마커 쌍이 온전하지 않거나 ai-setup 저장소 안의 파일을 가리키는 링크면 건드리지 않는다.
+    # 블록만 있던 파일은 setup이 만든 것이므로 파일째 지운다.
+    python3 -I - "$PROJECT_DIR" "$SCRIPT_DIR" <<'PY'
+import os
+import re
+import sys
 
-    local begin="<!-- ai-setup:$2:start -->"
-    local end="<!-- ai-setup:$2:end -->"
-    # 블록이 없고 원본의 모든 줄이 이미 대상에 있으면(코드 펜스 안 예시는 제외, 예: @AGENTS.md import) 중복 병합하지 않는다.
-    if [ -f "$dst" ] && ! grep -qF "$begin" "$dst" &&
-        ! grep -vxF -f <(fence_strip "$dst") <(grep -v '^[[:space:]]*$' "$src") | grep -q .; then
-        echo -e "${GREEN}  ✅ $3이 이미 $dst 에 있어 병합 생략${NC}"
-        return 0
-    fi
-    if [ -f "$dst" ] && grep -qF "$begin" "$dst" && ! grep -qF "$end" "$dst"; then
-        echo -e "${YELLOW}  ⚠️ $dst 에 끝 마커($end)가 없어 병합을 건너뜀${NC}"
-        return 0
-    fi
-    # 블록 밖에 이미 있는 @import 줄은 블록 내용에서 뺀다(import 중복 방지). 다른 줄은 그대로 둔다.
-    local body; body="$(mktemp)"
-    if [ -f "$dst" ]; then
-        awk 'FILENAME != ARGV[2] { seen[$0] = 1; next } !(/^@/ && ($0 in seen))' \
-            <(awk -v b="$begin" -v e="$end" 'index($0, b) { skip = 1; next } index($0, e) { skip = 0; next } !skip' "$dst" | fence_strip /dev/stdin) \
-            "$src" > "$body"
-    else
-        cp "$src" "$body"
-    fi
-    local wrc=0
-    if [ -f "$dst" ] && grep -qF "$begin" "$dst"; then
-        { awk -v b="$begin" -v e="$end" -v f="$body" '
-            index($0, b) { print; while ((getline line < f) > 0) print line; skip = 1; next }
-            index($0, e) { skip = 0 }
-            !skip
-        ' "$dst" > "$dst.tmp" && mv "$dst.tmp" "$dst"; } || { wrc=1; rm -f "$dst.tmp"; }
-    else
-        { { [ -f "$dst" ] && printf '\n'; printf '%s\n' "$begin"; cat "$body"; printf '%s\n' "$end"; } >> "$dst"; } 2>/dev/null || wrc=1
-    fi
-    rm -f "$body"
-    if [ "$wrc" != 0 ]; then
-        echo -e "${RED}  ⚠️ $3 병합 실패: $dst 에 쓰지 못했습니다${NC}" >&2
-        return 1
-    fi
-    echo -e "${GREEN}  ✅ $3을 $dst 에 병합${NC}"
+project, script = sys.argv[1], os.path.realpath(sys.argv[2])
+for name in ("CLAUDE.md", "AGENTS.md"):
+    path = os.path.join(project, name)
+    real = os.path.realpath(path)
+    if not os.path.isfile(real) or real.startswith(script + os.sep):
+        continue
+    try:
+        with open(real, encoding="utf-8", newline="") as f:
+            before = text = f.read()
+        for marker in ("team", "codex"):
+            begin, end = (f"<!-- ai-setup:{marker}:{edge} -->" for edge in ("start", "end"))
+            if begin not in text and end not in text:
+                continue
+            block = re.compile(rf"(?:(?<=\n)\n|\A\n)?^{re.escape(begin)}\n.*?^{re.escape(end)}(?:\n|\Z)", re.M | re.S)
+            if text.count(begin) != 1 or text.count(end) != 1 or not block.search(text):
+                print(f"  ⚠️ {path}: 옛 팀 지침 블록({marker})의 마커가 온전하지 않아 지우지 않습니다. 직접 지우세요", file=sys.stderr)
+                continue
+            text = block.sub("", text)
+        if text == before:
+            continue
+        if not text.strip() and not os.path.islink(path):
+            os.remove(path)
+        else:
+            with open(real, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        print(f"  🧹 {path}에서 옛 팀 지침 블록을 지웠습니다")
+    except (OSError, UnicodeDecodeError) as error:
+        print(f"  ⚠️ {path}: 옛 팀 지침 블록을 지우지 못했습니다: {error}", file=sys.stderr)
+PY
 }
 
-# ── 유틸: 역할 지침 조립 (Claude·Codex 공용) ────────────────
-handoff_rows() {
-    # 사용법: handoff_rows <인계 표 파일> <역할> <"공백으로 구분한 팀 명단">
-    # 제목 줄을 빼고 표 밖 줄은 그대로, 표는 머리 두 줄과 남는 행만 출력한다.
-    # 발신·수신 칸(역할을 /로 나열, *는 누구나)에서 팀에 없는 역할을 지우고, 한 칸이라도 비면 행을 버린다.
-    # team-lead는 남은 행을 모두 보고, 다른 역할은 자기 또는 *가 발신·수신에 있는 행만 본다.
-    awk -F'|' -v role="$2" -v team=" $3 " '
-        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-        function keep(cell,   n, i, a, out) {
-            n = split(cell, a, "/"); out = ""
-            for (i = 1; i <= n; i++)
-                if (a[i] == "*" || index(team, " " a[i] " ")) out = out (out == "" ? "" : "/") a[i]
-            return out
-        }
-        function has(cell) { return index("/" cell "/", "/" role "/") || index("/" cell "/", "/*/") }
-        /^# / { next }
-        !/^\|/ { if (started || NF) { print; started = 1 } next }
-        { started = 1 }
-        ++rows <= 2 { print; next }
-        {
-            from = keep(trim($3)); to = keep(trim($4))
-            if (from == "" || to == "") next
-            if (role != "team-lead" && !has(from) && !has(to)) next
-            print "| " trim($2) " | " from " | " to " | " trim($5) " |"
-        }' "$1"
-}
-
-role_prompt_content() {
-    # 사용법: role_prompt_content <역할 지침 파일> <역할> <작업 디렉터리>
-    # 지침 뒤에 작업 경로 안내(cwd가 프로젝트가 아닐 때)와 team-lead 팀원 표를 붙여 출력한다.
-    local file="$1" role="$2" work_dir="$3" content m names=("${MEMBER_NAMES[@]}")
-    # 역할 재기동은 멤버 배열을 좁히므로 전체 명단(TEAM_MEMBER_NAMES)이 있으면 그것을 쓴다.
-    [ -z "${TEAM_MEMBER_NAMES+x}" ] || names=("${TEAM_MEMBER_NAMES[@]}")
-    content="$(cat "$file")"
-    # 모든 역할에 팀 핵심 지침(공통 규칙·통신)을 붙인다. 저장소 원본만 읽으므로 프로젝트가 덮어쓸 수 없다.
-    local core="$SCRIPT_DIR/lib/team-core.md"
-    if [ -f "$core" ]; then content+=$'\n\n'"$(cat "$core")"
-    else echo -e "${RED}⚠️  lib/team-core.md 없음 → 팀 공통 지침 없이 실행됩니다${NC}" >&2; fi
-    # 역할 디렉터리를 작업 대상으로 오인하지 않도록 프로젝트 루트를 알린다.
-    if [ "$work_dir" != "$PROJECT_DIR" ]; then
-        content+=$'\n\n'"## 작업 경로
-
-현재 셸의 cwd는 역할별 런타임 디렉터리(\`$work_dir\`)이며 작업 대상이 아니다.
-**실제 프로젝트 루트는 \`$PROJECT_DIR\` 이다.** 파일을 읽고 쓰거나 git을 다룰 때는
-그 경로를 기준으로 하고, 셸 작업이 필요하면 먼저 \`cd $(shell_quote "$PROJECT_DIR")\` 한다."
-    fi
-    # 공통 인계 표에서 현재 팀에 해당하는 행만 골라 붙인다. 프로젝트 파일이 저장소 파일보다 우선한다.
-    local handoffs="$PROJECT_DIR/team/handoffs.md"
-    [ -f "$handoffs" ] || handoffs="$TEAM_DIR/handoffs.md"
-    if [ -f "$handoffs" ]; then
-        content+=$'\n\n'"## 인계 (자동 생성)"$'\n\n'"현재 팀: $(IFS=,; printf '%s' "${names[*]}" | sed 's/,/, /g')"$'\n\n'
-        content+="$(handoff_rows "$handoffs" "$role" "${names[*]}")"
-    fi
-    if [ "$role" = team-lead ]; then
-        content+=$'\n\n'"## 팀원 배분 (자동 생성)"$'\n\n'"| 역할 | 지시 방법 |"$'\n'"| --- | --- |"
-        for ((m = 0; m < ${#names[@]}; m++)); do
-            [ "${names[$m]}" != team-lead ] || continue
-            content+=$'\n'"| ${names[$m]} | say ${names[$m]} \"...\" |"
-        done
-    fi
-    printf '%s' "$content"
+# ── 유틸: 자식 차단, 역할 PATH (Claude, Codex 공용) ─────────────────────
+child_guard_cmd() {
+    # 자식 차단 훅 명령을 출력한다.
+    shell_quote "$BIN_DIR/child-guard"
 }
 
 role_path() {
     # 사용법: role_path <역할>
     # 0번 파인이 아닌 역할은 커밋을 막는 git 래퍼(bin/guard)를 PATH 앞에 둔다.
     local path="${TEAM_PATH:-$PATH}"
-    [ "$1" = team-lead ] || path="$BIN_DIR/guard:$path"
+    [ "$1" = claude ] || path="$BIN_DIR/guard:$path"
     printf '%s' "$path"
 }
 
 # ── 유틸: Claude 실행 + 다이얼로그 자동 처리 ────────────────
 start_claude_in_pane() {
-    # 역할별 지침·훅·플러그인을 적용해 Claude를 시작한다.
+    # 역할별 지침, 훅, 플러그인을 적용해 Claude를 시작한다.
     local pane="$1" model="${2:-}" role="${3:-}" reasoning_effort="${4:-}"
     local effort_arg="" model_arg="--model $(shell_quote "$model")"
     [ -z "$reasoning_effort" ] || effort_arg="--effort $(shell_quote "$reasoning_effort")"
     local claude_bin; claude_bin="$(command -v claude)"
-    local pane_id="${pane##*:}"   # "team1:0.4" → "0.4". busy 마커·say 큐 키와 형식을 맞춘다.
+    local pane_id="${pane##*:}"   # "team1:0.4" → "0.4". busy 마커, say 큐 키와 형식을 맞춘다.
     local state_key; state_key="$(pane_state_key "$pane")"
 
-    # 역할별 cwd와 설정 소스로 전역 스킬을 차단한다.
-    local work_dir="$PROJECT_DIR" skills_arg=""
-    if [ -d "$TEAM_SKILLS_ROOT/$role/.claude/skills" ]; then
-        work_dir="$TEAM_SKILLS_ROOT/$role"
-        skills_arg="--setting-sources project"
-    fi
-
-    mkdir -p "$RUNTIME_DIR"   # 지침·설정 파일 위치
-    local role_file; role_file="$(resolve_role_file "$role")"
-    local system_prompt_arg=""
-    if [ -f "$role_file" ]; then
-        # tmux 명령 길이 제한을 피하고 재시작 후에도 읽도록 지침을 파일로 전달한다.
-        local prompt_file="$RUNTIME_DIR/${role}.prompt.md"
-        role_prompt_content "$role_file" "$role" "$work_dir" > "$prompt_file"
-        system_prompt_arg="--append-system-prompt-file $(shell_quote "$prompt_file")"
-    else
-        echo -e "${RED}⚠️  team/roles/${role}.md 없음 → 이 파인은 역할 지침 없이 실행됩니다 (members.conf 오타 확인)${NC}" >&2
-    fi
+    mkdir -p "$RUNTIME_DIR"   # 지침, 설정 파일 위치
+    # 지침은 이 파인에만 주입하고 프로젝트 파일은 건드리지 않는다. 명령 길이 제한을 피하려고 파일로 넘긴다.
+    # 자식 에이전트에는 전달되지 않는다(실측). 자식에게 필요한 규칙은 .claude/agents 정의에 둔다.
+    local prompt_file="$RUNTIME_DIR/${role}.prompt.md"
+    role_instructions CLAUDE.md > "$prompt_file" || return 1
 
     # 훅에는 호출 시점의 파인 번호를 고정한다. 훅에서 조회하면 활성 파인이 잡힌다.
-    # project 설정 소스가 제외한 rtk 훅·전역 플러그인 설정을 역할별로 다시 주입한다.
     local log_cmd
     log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR")"
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
 
-    # 활성화할 플러그인을 "plugin<TAB>마켓플레이스 리포"로 넘긴다. 출처도 전달해야 플러그인을 찾는다.
-    local plugin plugin_specs=()
-    for plugin in "${!CLAUDE_PLUGIN_ROLES[@]}"; do
-        role_in "${CLAUDE_PLUGIN_ROLES[$plugin]}" "$role" || continue
-        plugin_specs+=("$plugin"$'\t'"${CLAUDE_PLUGIN_MARKETPLACES[${plugin##*@}]:-}")
-    done
+    # 플러그인은 프로젝트 local 범위(.claude/settings.local.json)에서 켜지므로 --settings에는 넣지 않는다.
+    # 사용량 집계가 이 파인의 세션만 세도록 세션 ID를 정해 기록한다(재기동마다 새 ID를 덧붙인다).
+    local session_id; session_id="$(python3 -I -c 'import uuid; print(uuid.uuid4())')"
+    printf '%s\n' "$session_id" >> "$RUNTIME_DIR/claude-sessions"
 
-    # 플러그인의 Playwright MCP 기본값은 시스템 Chrome 창을 요구하므로 헤드리스 Chromium을 지정한다.
-    local playwright=""
-    if role_in "${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]:-}" "$role"; then
-        playwright=1
-    fi
-
-    # 상태 경로·명령에 따옴표나 백슬래시가 있어도 깨지지 않게 직렬화는 python3 json에 맡긴다.
+    # 상태 경로, 명령에 따옴표나 백슬래시가 있어도 깨지지 않게 직렬화는 python3 json에 맡긴다.
     local settings_file="$RUNTIME_DIR/${role}.settings.json"
     SETTINGS_ROLE="$role" SETTINGS_LOG_CMD="$log_cmd" SETTINGS_STOP_CMD="$STOP_HOOK_CMD" \
-    SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" SETTINGS_PLAYWRIGHT="$playwright" \
-    SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" \
-        python3 -I - ${plugin_specs[@]+"${plugin_specs[@]}"} > "$settings_file" <<'PY'
+    SETTINGS_BUSY_START="$BUSY_START_CMD" SETTINGS_BUSY_CLEAR="$BUSY_CLEAR_CMD" \
+    SETTINGS_RECEIPT_CMD="$RECEIPT_CMD" SETTINGS_CHILD_GUARD="$(child_guard_cmd)" \
+        python3 -I - > "$settings_file" <<'PY'
 import json
 import os
 import sys
@@ -622,41 +437,34 @@ start_log = hook(env["SETTINGS_LOG_CMD"])
 tool_log = [hook(env["SETTINGS_LOG_CMD"], "*")]
 settings = {
     # 200K에서 세션을 유지한 채 압축하고 번들 스킬의 프롬프트 고정비를 줄인다.
-    "env": {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1"},
+    "env": {"CLAUDE_CODE_DISABLE_1M_CONTEXT": "1", "CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": "1",
+            # 플러그인의 Playwright MCP 기본값은 시스템 Chrome 창을 요구하므로 헤드리스 Chromium을 지정한다.
+            "PLAYWRIGHT_MCP_HEADLESS": "true", "PLAYWRIGHT_MCP_BROWSER": "chromium"},
     # 낮은 pane에선 우회 모드 경고창의 동의 선택지가 잘려 응답할 수 없다.
     "skipDangerousModePermissionPrompt": True,
     "hooks": {
         "Stop": [hook(env["SETTINGS_STOP_CMD"])],
-        # 로깅은 rtk 훅과 별도 matcher로 둔다.
-        "PreToolUse": [hook("rtk hook claude", "Bash")] + tool_log,
+        "PreToolUse": tool_log + [
+            # 자식(agent_id가 있는 호출)의 파인 간 전송, 판정 기록, 커밋을 막는다.
+            hook(env["SETTINGS_CHILD_GUARD"], "Bash"),
+            # 모델을 고정한 자식(frontend)의 Agent 호출이 다른 모델로 바뀌지 않게 한다.
+            hook(env["SETTINGS_CHILD_GUARD"], "Agent|Task")],
         "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"]), hook(env["SETTINGS_RECEIPT_CMD"])],
         "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])],
-        # API 오류·한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 team-lead에 미보고 신호가 간다.
+        # API 오류, 한도로 끝난 턴도 busy를 정리하고 큐를 다시 흘린다. 보고 마커가 없으면 claude에 미보고 신호가 간다.
         "StopFailure": [hook(env["SETTINGS_STOP_CMD"])],
         },
     }
-if env["SETTINGS_PLAYWRIGHT"]:
-    settings["env"]["PLAYWRIGHT_MCP_HEADLESS"] = "true"
-    settings["env"]["PLAYWRIGHT_MCP_BROWSER"] = "chromium"
-# team-lead의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
-if env["SETTINGS_ROLE"] == "team-lead":
+# claude의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
+if env["SETTINGS_ROLE"] == "claude":
     settings["permissions"] = {"deny": ["Bash(tmux send-keys:*)"]}
-enabled = {}
-marketplaces = {}
-for spec in sys.argv[1:]:
-    plugin, repo = spec.split("\t")
-    enabled[plugin] = True
-    marketplaces[plugin.rsplit("@", 1)[1]] = {"source": {"source": "github", "repo": repo}}
-if enabled:
-    settings["enabledPlugins"] = enabled
-    settings["extraKnownMarketplaces"] = marketplaces
 json.dump(settings, sys.stdout)
 PY
     local settings_arg="--settings $(shell_quote "$settings_file")"
 
     # 부모 Claude 세션 감지를 해제하고 say 실행 경로를 추가한다.
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$work_dir") && unset CLAUDECODE && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions $skills_arg $system_prompt_arg $settings_arg" Enter
+        "cd $(shell_quote "$PROJECT_DIR") && unset CLAUDECODE && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && export CAVEMAN_DEFAULT_MODE=full && $(shell_quote "$claude_bin") $model_arg $effort_arg --dangerously-skip-permissions --session-id $session_id --append-system-prompt-file $(shell_quote "$prompt_file") $settings_arg" Enter
 
     wait_claude_ready "$pane" 60 || {
         echo -e "${RED}⚠️  Claude 준비 화면을 확인하지 못했습니다 (60초 초과)${NC}" >&2
@@ -666,50 +474,21 @@ PY
 }
 
 # ── Codex 역할 지침 및 실행 ──────────────────────────────────
-# 역할 지침 파일 경로를 출력한다: 프로젝트 team/roles → 프로젝트 team(예전 위치) → 저장소 team/roles.
-resolve_role_file() {
-    local role="$1" f
-    for f in "$PROJECT_DIR/team/roles/${role}.md" "$PROJECT_DIR/team/${role}.md" "$TEAM_DIR/roles/${role}.md"; do
-        [ -f "$f" ] && { printf '%s\n' "$f"; return; }
-    done
-    printf '%s\n' "$TEAM_DIR/roles/${role}.md"
-}
-
 write_codex_role_agents() {
-    # 역할 지침과 lifecycle 훅을 생성하고 소유권을 기록한다.
-    local role="$1" work_dir="$2" pane_id="$3" state_key="$4"
-    local role_file; role_file="$(resolve_role_file "$role")"
+    # 파인 지침(AGENTS.md)과 lifecycle 훅(hooks.json)을 격리된 CODEX_HOME에 생성하고 소유권을 기록한다.
+    # 프로젝트 루트에서 띄우므로 프로젝트의 AGENTS.md와 .codex는 건드리지 않는다.
+    local role="$1" role_home="$2" pane_id="$3" state_key="$4"
+    mkdir -p "$role_home"
 
-    if [ ! -f "$role_file" ]; then
-        echo -e "${RED}⚠️  team/roles/${role}.md 없음 → Codex 역할 지침을 만들지 않습니다 (members.conf 오타 확인)${NC}" >&2
-        return 1
-    fi
-
-    mkdir -p "$work_dir"
-    local agents_content
-    local role_body; role_body="$(role_prompt_content "$role_file" "$role" "$work_dir")"
-    agents_content="$(printf '%s\n\n%s' '# Generated by ai-setup. Edit team/roles/{role}.md instead.' "$role_body")"$'\n'
-    # 예전 헤더(team/{role}.md)로 만든 같은 내용의 파일도 도구 생성물로 인식해 새 헤더로 갱신한다.
-    local legacy_content
-    legacy_content="$(printf '%s\n\n%s' '# Generated by ai-setup. Edit team/{role}.md instead.' "$role_body")"$'\n'
-    if [ -f "$work_dir/AGENTS.md" ] && [ ! -L "$work_dir/AGENTS.md" ] && cmp -s "$work_dir/AGENTS.md" <(printf '%s' "$legacy_content"); then
-        # 같은 디렉터리의 임시 파일을 mv로 바꿔 이 경로만 교체한다(하드 링크된 다른 파일은 건드리지 않음). 기록은 아래 adopt가 한 번 남긴다.
-        # mktemp는 기존 파일을 건드리지 않는다. 쓰기·교체가 실패하면 임시 파일을 지우고 기존 AGENTS.md를 그대로 둔다.
-        local agents_tmp agents_mode
-        # 기존 파일의 권한을 그대로 물려준다(GNU stat, 없으면 BSD stat).
-        agents_mode="$(stat -c %a "$work_dir/AGENTS.md" 2>/dev/null || stat -f %Lp "$work_dir/AGENTS.md" 2>/dev/null || echo 644)"
-        if agents_tmp="$(mktemp "$work_dir/.AGENTS.md.XXXXXX")"; then
-            if printf '%s' "$agents_content" > "$agents_tmp" && chmod "$agents_mode" "$agents_tmp" && mv -f "$agents_tmp" "$work_dir/AGENTS.md"; then :
-            else rm -f "$agents_tmp"; fi
-        fi
-    fi
-    # 정리 후 남은 파일·링크는 사용자 소유로 취급하고 덮어쓰지 않는다.
-    if [ -e "$work_dir/AGENTS.md" ] || [ -L "$work_dir/AGENTS.md" ]; then
-        team_owned_adopt_identical "$work_dir" AGENTS.md "$agents_content" ||
-            echo -e "${YELLOW}  ⚠️  $role: 기존 AGENTS.md가 있어 갱신을 건너뜁니다 (기존 파일 보존, team/roles/${role}.md 변경은 반영되지 않음)${NC}" >&2
+    local instructions
+    instructions="$(role_instructions AGENTS.md)" || return 1
+    # 정리 뒤에도 남아 있는 AGENTS.md는 사용자 파일이므로 덮어쓰지 않는다.
+    if [ -e "$role_home/AGENTS.md" ] || [ -L "$role_home/AGENTS.md" ]; then
+        team_owned_adopt_identical "$role_home" AGENTS.md "$instructions" ||
+            echo -e "${YELLOW}  ⚠️  $role: 기존 $role_home/AGENTS.md가 있어 팀 지침을 주입하지 않습니다${NC}" >&2
     else
-        printf '%s' "$agents_content" > "$work_dir/AGENTS.md"
-        team_owned_record "$work_dir" F "AGENTS.md" "$(sha256sum < "$work_dir/AGENTS.md" | cut -d' ' -f1)"
+        printf '%s' "$instructions" > "$role_home/AGENTS.md"
+        team_owned_record "$role_home" F AGENTS.md "$(sha256sum < "$role_home/AGENTS.md" | cut -d' ' -f1)"
     fi
 
     # 공통 Stop 로직을 사용하고 로컬 훅 신뢰 승인은 기동 시 처리한다.
@@ -722,7 +501,7 @@ write_codex_role_agents() {
         HOOKS_BUSY_CLEAR="$BUSY_CLEAR_CMD" \
         HOOKS_RECEIPT_CMD="$RECEIPT_CMD" \
         HOOKS_INTERRUPT_CMD="$BUSY_CLEAR_CMD; $STOP_DRAIN_CMD" \
-        HOOKS_BUSY_START="$BUSY_START_CMD" \
+        HOOKS_BUSY_START="$BUSY_START_CMD" HOOKS_CHILD_GUARD="$(child_guard_cmd)" \
         python3 -I - <<'PY'
 import json
 import os
@@ -744,39 +523,36 @@ hooks = {
     # 사용자 중단은 Stop 없이 끝난다. 사용자가 파인 앞에 있으므로 미보고 신호 없이 busy만 풀고 큐를 흘린다.
     "Interrupt": [hook(env["HOOKS_INTERRUPT_CMD"])],
     }
+hooks["PreToolUse"].append(hook(env["HOOKS_CHILD_GUARD"], "Bash"))
 json.dump({"hooks": hooks}, sys.stdout)
 PY
 )"
-    mkdir -p "$work_dir/.codex"
     # 정리 뒤에도 남아 있는 hooks.json은 사용자 파일이므로 덮어쓰지 않는다.
-    if [ -e "$work_dir/.codex/hooks.json" ] || [ -L "$work_dir/.codex/hooks.json" ]; then
-        team_owned_adopt_identical "$work_dir" .codex/hooks.json "$hooks_json" && return 0
-        echo -e "${YELLOW}  ⚠️  $role: 기존 .codex/hooks.json이 있어 갱신을 건너뜁니다 (기존 훅 보존, 현재 세션용 종료 신호·busy 마커 경로는 갱신되지 않음)${NC}" >&2
+    if [ -e "$role_home/hooks.json" ] || [ -L "$role_home/hooks.json" ]; then
+        team_owned_adopt_identical "$role_home" hooks.json "$hooks_json" && return 0
+        echo -e "${YELLOW}  ⚠️  $role: 기존 hooks.json이 있어 갱신을 건너뜁니다 (기존 훅 보존, 현재 세션용 종료 신호, busy 마커 경로는 갱신되지 않음)${NC}" >&2
         return 0
     fi
-    printf '%s' "$hooks_json" > "$work_dir/.codex/hooks.json"
-    team_owned_record "$work_dir" F ".codex/hooks.json" "$(sha256sum < "$work_dir/.codex/hooks.json" | cut -d' ' -f1)"
+    printf '%s' "$hooks_json" > "$role_home/hooks.json"
+    team_owned_record "$role_home" F "hooks.json" "$(sha256sum < "$role_home/hooks.json" | cut -d' ' -f1)"
 }
 
 start_codex_in_pane() {
     # 격리된 역할 홈으로 Codex를 시작하고 신뢰 승인을 처리한다.
     local pane="$1" model="${2:-}" role="${3:-}" reasoning_effort="${4:-}"
     local codex_bin; codex_bin="$(command -v codex)"
-    # 세션은 매번 새로 만들어 파인이 빈 셸이므로, 이전 화면·프로세스 정리는 하지 않는다.
+    # 세션은 매번 새로 만들어 파인이 빈 셸이므로, 이전 화면, 프로세스 정리는 하지 않는다.
 
-    local pane_id="${pane##*:}"   # busy 마커·say 큐 키와 형식을 맞춘다(Claude와 동일).
+    local pane_id="${pane##*:}"   # busy 마커, say 큐 키와 형식을 맞춘다(Claude와 동일).
     local state_key; state_key="$(pane_state_key "$pane")"
 
-    local work_dir="$PROJECT_DIR"
-    if [ -d "$TEAM_SKILLS_ROOT/$role" ]; then
-        work_dir="$TEAM_SKILLS_ROOT/$role"
-    fi
-    local role_codex_home="$work_dir/.codex-home"
+    # cwd는 프로젝트 루트다. .team/<역할>은 격리된 CODEX_HOME을 두는 상태 저장소일 뿐이다.
+    local role_codex_home="$TEAM_SKILLS_ROOT/$role/.codex-home"
     local gstack_env=""
-    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills "$role")" ]; then
+    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills)" ]; then
         gstack_env="export GSTACK_STATE_ROOT=$(shell_quote "$TEAM_SKILLS_ROOT/_assets/gstack/state") && "
     fi
-    write_codex_role_agents "$role" "$work_dir" "$pane_id" "$state_key" || true
+    write_codex_role_agents "$role" "$role_codex_home" "$pane_id" "$state_key" || return 1
 
     local model_arg="--model $(shell_quote "$model")"
 
@@ -787,21 +563,27 @@ start_codex_in_pane() {
     local permission_args="--dangerously-bypass-approvals-and-sandbox"
     if [ "${CODEX_FULL_ACCESS:-1}" = "0" ]; then
         permission_args="--ask-for-approval never --sandbox workspace-write"
+        # workspace-write는 .git을 읽기 전용으로 두므로 1번 파인의 커밋이 실패한다. git 공통 디렉터리를 쓰기 가능으로 추가한다.
+        local git_common; git_common="$(git -C "$PROJECT_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || git_common=""
+        [ -z "$git_common" ] || permission_args+=" -c $(shell_quote "sandbox_workspace_write.writable_roots=[\"$git_common\"]")"
     fi
+    # 1번 파인(Codex)만 git commit을 허용한다(bin/guard/git). 자식의 commit은 bin/child-guard 훅이 막는다.
+    local commit_env=""
+    [ "$role" != codex ] || commit_env="export TEAM_GIT_COMMIT=1 && "
 
     # sandbox 모드에서도 프로젝트와 say IPC 경로를 쓸 수 있도록 추가한다.
     # tmux 소켓의 seccomp 차단을 푸는 network_access는 외부 통신도 허용한다.
     # 파일 쓰기 경계는 --add-dir로 별도 유지한다.
     local tmux_tmpdir="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$work_dir") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && $(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
+        "cd $(shell_quote "$PROJECT_DIR") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && ${commit_env}$(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
 
     # 낮은 파인에서는 대화상자 제목이 잘려도 신뢰 선택지가 남는다.
     local trust_pattern='Do you trust the contents\|Trust this folder?\|1\. Trust and continue'
     local ready_pattern='Ask Codex to do anything'
     local hooks_pattern='^[[:space:]]*› /hooks[[:space:]]*$'
     local menu_pattern='Lifecycle hooks from\|t trust all\|enter details · esc close'
-    local screen hooks_try
+    local screen hooks_try hooks_done=""
 
     if ! wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 30; then
         echo -e "${RED}⚠️  Codex 준비 화면을 확인하지 못했습니다 (30초 초과): $pane${NC}" >&2
@@ -810,17 +592,23 @@ start_codex_in_pane() {
     # Codex가 입력 화면을 먼저 그린 뒤 신뢰 대화상자를 띄울 수 있다.
     wait_for_pane "$pane" "$trust_pattern" 3 || true
 
-    for hooks_try in 1 2 3; do
+    for hooks_try in 1 2 3 4; do
         screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
         if grep -q "$trust_pattern" <<< "$screen"; then
             tmux send-keys -t "$pane" Enter || return 1
             # 신뢰 화면으로 전환되기 직전에 입력한 /hooks가 입력창에 남을 수 있다.
             if ! wait_for_pane "$pane" "$ready_pattern\|$hooks_pattern" 10; then
+                # 그려진 직후 대화상자가 Enter를 받지 못하면 같은 대화상자가 남는다. 다음 회차에 다시 수락한다.
+                grep -q "$trust_pattern" <<< "$(tmux capture-pane -t "$pane" -p 2>/dev/null)" && continue
                 echo -e "${RED}⚠️  Codex 폴더 신뢰 확인 후 입력창을 찾지 못했습니다: $pane${NC}" >&2
                 break
             fi
             screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
             grep -q "$trust_pattern" <<< "$screen" && continue
+            # 훅 신뢰를 마친 뒤 늦게 뜬 폴더 신뢰였으면 입력 화면 복귀로 끝난다.
+            if [ -n "$hooks_done" ] && grep -q "$ready_pattern" <<< "$screen" && ! grep -q "$menu_pattern" <<< "$screen"; then
+                return 0
+            fi
         fi
 
         # 설명이 붙은 자동완성 줄이 아니라 실제 입력줄에 /hooks가 있는지 확인한다.
@@ -842,9 +630,12 @@ start_codex_in_pane() {
         tmux send-keys -t "$pane" -l "t" || return 1
         sleep 1
         tmux send-keys -t "$pane" Escape || return 1
-        if wait_for_pane "$pane" "$ready_pattern" 3; then
+        hooks_done=1
+        if wait_for_pane "$pane" "$trust_pattern\|$ready_pattern" 3; then
             screen="$(tmux capture-pane -t "$pane" -p 2>/dev/null)"
-            if ! grep -q "$trust_pattern\|$menu_pattern" <<< "$screen"; then
+            # 훅 메뉴를 닫은 뒤 폴더 신뢰 대화상자가 늦게 뜨면 다음 회차에 같은 방식으로 수락한다.
+            grep -q "$trust_pattern" <<< "$screen" && continue
+            if ! grep -q "$menu_pattern" <<< "$screen"; then
                 return 0
             fi
         fi
@@ -857,15 +648,15 @@ start_codex_in_pane() {
     return 1
 }
 
-# ── 공통 (Claude·Codex) — 사전 요구사항 확인 ───────────────
+# ── 공통 (Claude, Codex) — 사전 요구사항 확인 ───────────────
 used_agents_list="${!USED_AGENTS[*]}"
 # 표시 번호는 실제로 도는 단계만 센다 — 단일 공급자 팀에서 번호가 건너뛰지 않게.
-# 공통 3단계(사전 확인·레이아웃·기동) + Claude 3 + Codex 2.
+# 공통 3단계(사전 확인, 레이아웃, 기동) + Claude 3 + Codex 2.
 STEP=0
 TOTAL=3
 [ -n "${USED_AGENTS[claude]:-}" ] && TOTAL=$((TOTAL + 3))
 [ -n "${USED_AGENTS[codex]:-}" ] && TOTAL=$((TOTAL + 2))
-step "공통 (Claude·Codex) — 사전 요구사항 확인 (${used_agents_list})..."
+step "공통 (Claude, Codex) — 사전 요구사항 확인 (${used_agents_list})..."
 
 MISSING=()
 command -v python3 &>/dev/null || MISSING+=("python3 (apt-get install -y python3)")
@@ -956,7 +747,7 @@ replace_existing_session() {
 }
 restart_role_pane() {
     # 역할 재기동: 정확한 이름의 이 프로젝트 세션에서 @role 파인을 찾아 그 파인만 새 셸로 교체한다.
-    # 파인 ID(%N)가 유지되므로 say 큐·상태 키가 그대로 이어진다. 기동 전 메시지가 빈 셸에 입력되지 않도록
+    # 파인 ID(%N)가 유지되므로 say 큐, 상태 키가 그대로 이어진다. 기동 전 메시지가 빈 셸에 입력되지 않도록
     # busy 마커를 start로 두고, 새 에이전트의 SessionStart 훅과 기동 후 drain이 큐를 다시 흘린다.
     # hook이 아닌 값이라 say의 STARTUP_GRACE가 지나면 풀린다. Codex는 첫 프롬프트 전까지 SessionStart가 없다.
     local project state_key
@@ -984,8 +775,9 @@ restart_role_pane() {
     tmux set-option -p -t "$SESSION:0.$RESTART_PANE" @model_info "${SPEC_MEMBER_MODELS[0]} ${SPEC_MEMBER_REASONING_EFFORTS[0]:-effort 비어 있음}"
     state_key="$(pane_state_key "$SESSION:0.$RESTART_PANE")"
     mkdir -p -m 700 "$BUSY_STATE_DIR"
-    printf '%s\n' start > "$BUSY_STATE_DIR/$state_key"
-    echo "  🔁 '$RESTART_ROLE' 파인(:0.$RESTART_PANE) 교체 — 다른 파인·세션은 유지"
+    # 새 셸의 서버, 파인 세대를 남긴다. 다른 세대의 start는 say가 격리한다.
+    printf 'start %s\n' "$(tmux display-message -p -t "$SESSION:0.$RESTART_PANE" '#{pid}:#{start_time} #{pane_pid}' 2>/dev/null)" > "$BUSY_STATE_DIR/$state_key"
+    echo "  🔁 '$RESTART_ROLE' 파인(:0.$RESTART_PANE) 교체 — 다른 파인, 세션은 유지"
 }
 if [ -n "$RESTART_ROLE" ]; then
     restart_role_pane || exit 1
@@ -998,19 +790,18 @@ TEAM_SKILLS_ROOT="$PROJECT_DIR/.team"
 RUNTIME_DIR="$TEAM_SKILLS_ROOT/_runtime"
 
 reset_generated_team_files() {
-    # 런타임과 기록에 일치하는 생성물만 정리한다. 사용자 파일·수정본·설치 캐시는 보존한다.
+    # 런타임과 기록에 일치하는 생성물만 정리한다. 사용자 파일, 수정본, 설치 캐시는 보존한다.
     # 역할 재기동은 다른 역할이 실행 중이므로 그 역할의 생성물만 정리하고 공통 런타임은 남긴다.
-    local dir name
+    local dir
     if [ -n "${RESTART_ROLE:-}" ]; then
-        team_owned_clean "$TEAM_SKILLS_ROOT/$RESTART_ROLE"
+        team_owned_clean "$TEAM_SKILLS_ROOT/$RESTART_ROLE/.codex-home"
         return 0
     fi
-    rm -rf "$RUNTIME_DIR"
-    for dir in "$TEAM_SKILLS_ROOT"/*/; do
+    # 사용량 집계는 지난 기동의 Claude 세션 ID도 필요하므로 기록은 남긴다.
+    [ ! -d "$RUNTIME_DIR" ] || find "$RUNTIME_DIR" -mindepth 1 -maxdepth 1 ! -name claude-sessions -exec rm -rf {} +
+    for dir in "$TEAM_SKILLS_ROOT"/*/.codex-home; do
         [ -d "$dir" ] || continue
-        name="$(basename "$dir")"
-        case "$name" in _runtime|_assets) continue ;; esac
-        team_owned_clean "${dir%/}"
+        team_owned_clean "$dir"
     done
 }
 
@@ -1019,12 +810,15 @@ mkdir -p "$TEAM_SKILLS_ROOT"
 reset_generated_team_files
 mkdir -p "$RUNTIME_DIR"
 
+remove_merged_team_blocks
+if [ "$PROJECT_DIR" != "$SCRIPT_DIR" ] && [ -f "$PROJECT_DIR/team/common/AGENTS.md" ]; then
+    echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/team/common/AGENTS.md는 더 이상 읽지 않습니다. 프로젝트 지침은 team/prompts/{common,CLAUDE,AGENTS}.md로 옮기세요${NC}"
+fi
+
 # 서브에이전트 정의(.claude/agents/*.md, .codex/agents/*.toml)를 대상 프로젝트로 복사한다. 사용자가 만들거나 고친 같은 이름의 파일은 덮어쓰지 않는다.
-# 역할 재기동은 전체 설정이 아니므로 복사하지 않는다.
+# 역할 재기동은 전체 설정이 아니므로 복사하지 않는다. ai-setup 자체가 대상이면 원본이 그 자리에 있으므로 복사하지 않는다.
 if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
     # 복사한 파일은 사용자 커밋에 섞이지 않도록 git 로컬 제외 목록에 올린다. 사용자 파일은 건드리지 않는다.
-    git_exclude="$(git -C "$PROJECT_DIR" rev-parse --git-path info/exclude 2>/dev/null || true)"
-    [ -z "$git_exclude" ] || git_exclude="$(cd "$PROJECT_DIR" && realpath -m "$git_exclude")"
     for agent_kind in claude:md codex:toml; do
         agent_provider="${agent_kind%%:*}" agent_ext="${agent_kind##*:}"
         [ -n "${USED_AGENTS[$agent_provider]:-}" ] && [ -d "$SCRIPT_DIR/.$agent_provider/agents" ] || continue
@@ -1046,23 +840,7 @@ if [ -z "${RESTART_ROLE:-}" ] && [ "$PROJECT_DIR" != "$SCRIPT_DIR" ]; then
             fi
             cp "$f" "$agent_file"
             agents_owned_new+="${f##*/} $(sha256sum < "$agent_file" | cut -d' ' -f1)"$'\n'
-            [ -z "$git_exclude" ] || {
-                mkdir -p "$(dirname "$git_exclude")"
-                grep -qxF "/.$agent_provider/agents/${f##*/}" "$git_exclude" 2>/dev/null || printf '/.%s/agents/%s\n' "$agent_provider" "${f##*/}" >> "$git_exclude"
-            }
-        done
-        # 통합·개명 이전에 배포한 정의는 복사 당시 내용과 일치할 때만 제거한다.
-        case "$agent_provider" in
-            claude) agent_replacements=(test-runner.md:test-engineer.md test-writer.md:test-engineer.md browser-checker.md:web-qa.md) ;;
-            codex) agent_replacements=(visual-reviewer.toml:design-qa.toml) ;;
-        esac
-        for replacement in "${agent_replacements[@]}"; do
-            old_agent="${replacement%%:*}" new_agent="${replacement#*:}"
-            [[ $'\n'$agents_owned_new == *$'\n'"$new_agent "* ]] || continue
-            old_agent_file="$PROJECT_DIR/.$agent_provider/agents/$old_agent"
-            [ -f "$old_agent_file" ] && [ ! -L "$old_agent_file" ] || continue
-            grep -qxF "$old_agent $(sha256sum < "$old_agent_file" | cut -d' ' -f1)" "$agents_owned" 2>/dev/null || continue
-            rm -- "$old_agent_file"
+            git_exclude_add "/.$agent_provider/agents/${f##*/}"
         done
         printf '%s' "$agents_owned_new" > "$agents_owned"
     done
@@ -1070,18 +848,8 @@ fi
 
 PLAYWRIGHT_BROWSER_READY=""
 ensure_playwright_browser() {
-    # 사용법: ensure_playwright_browser <claude|codex>
-    # 그 공급자 역할 중 Playwright MCP를 쓰는 역할이 있으면 기동 전에 브라우저를 받는다.
+    # Playwright MCP를 쓰는 두 공급자 모두 기동 전에 브라우저를 받는다.
     # 브라우저는 공급자 간 공유하므로 한 번 받았으면 다시 받지 않는다.
-    local i roles
-    case "$1" in
-        claude) roles="${CLAUDE_PLUGIN_ROLES[playwright@claude-plugins-official]:-}" ;;
-        codex) roles="${CODEX_PLAYWRIGHT_ROLES:-}" ;;
-    esac
-    for ((i = 0; i < ${#MEMBER_NAMES[@]}; i++)); do
-        [ "${MEMBER_AGENTS[$i]}" = "$1" ] && role_in "$roles" "${MEMBER_NAMES[$i]}" && break
-    done
-    [ "$i" -lt "${#MEMBER_NAMES[@]}" ] || return 0
     if [ -n "$PLAYWRIGHT_BROWSER_READY" ]; then
         echo "  ℹ️  Playwright 브라우저 이미 준비됨"
     elif npx -y @playwright/mcp@latest install-browser chrome-for-testing >/dev/null 2>&1; then
@@ -1096,7 +864,7 @@ if [ -n "${USED_AGENTS[claude]:-}" ]; then
 
 # ── Claude — rtk 훅 초기화 ─────────────────────────────────
 # 로그인 후 생성되는 설정에 훅을 등록한다.
-# 비대화형 telemetry 동의 대기는 환경변수·응답·timeout으로 차단한다.
+# 비대화형 telemetry 동의 대기는 환경변수, 응답, timeout으로 차단한다.
 step "Claude — rtk 훅 초기화..."
 
 if printf 'n\n' | RTK_TELEMETRY_DISABLED=1 timeout 15 rtk init -g --auto-patch; then
@@ -1106,30 +874,18 @@ else
     echo -e "  ${YELLOW}   확인: rtk init --show${NC}"
 fi
 
-# ── Claude — 필요한 plugin·skill 설치 ────────────────────────────
-# 역할별 활성화는 실행 시 --settings로 전달한다. 전역 설정은 바꾸지 않는다.
-step "Claude — 필요한 plugin·skill 설치..."
+# ── Claude — 필요한 plugin, skill 설치 ────────────────────────────
+# 플러그인은 통째로 현재 프로젝트의 local 범위에만 설치한다(.claude/settings.local.json, git 제외). 전역 설정은 바꾸지 않는다.
+step "Claude — 필요한 plugin, skill 설치..."
 
 install_claude_plugins() {
-    # 설치된 것은 표시만 하고 필요한 미설치 플러그인과 마켓플레이스만 추가한다.
-    local key mp roles_label mp_done=" " keys=() to_install=() out
-    if [ "${#CLAUDE_PLUGIN_ROLES[@]}" -gt 0 ]; then
-        mapfile -t keys < <(printf '%s\n' "${!CLAUDE_PLUGIN_ROLES[@]}" | sort)
-    fi
-    for key in "${keys[@]}"; do
-        # 배정 역할 중 Claude로 기동하는 역할만 표시한다. 배정이 없으면 설치만 하는 플러그인이다.
-        roles_label="(설치만)"
-        [ -z "${CLAUDE_PLUGIN_ROLES[$key]:-}" ] || roles_label="$(provider_plugin_roles claude "$key")"
-        if claude_plugin_dir "$key" >/dev/null; then
-            if [ -n "$roles_label" ]; then
-                echo "  ℹ️  $key 이미 설치됨 → $roles_label"
-            else
-                echo "  ℹ️  $key 이미 설치됨 (Claude 역할에 필요 없음)"
-            fi
-        elif provider_plugin_needed claude "$key"; then
-            to_install+=("$key")
+    # 이 프로젝트 local 범위에 이미 설치, 활성화된 것은 안내만 하고 나머지만 마켓플레이스 등록 후 설치한다.
+    local key mp mp_done=" " to_install=() out
+    for key in "${CLAUDE_PLUGINS[@]}"; do
+        if claude_plugin_installed "$key"; then
+            echo "  ℹ️  $key 이미 설치됨"
         else
-            echo "  ⏭️  $key 건너뜀 (Claude 역할에 필요 없음)"
+            to_install+=("$key")
         fi
     done
 
@@ -1145,36 +901,27 @@ install_claude_plugins() {
         fi
     done
 
-    # 전역 세션에 영향을 주는 plugin enable 대신 역할별 실행 설정으로 활성화한다.
     for key in "${to_install[@]}"; do
-        if out="$(claude plugin install "$key" 2>&1)"; then
-            roles_label="$(provider_plugin_roles claude "$key")"
-            echo "  ✅  $key 새로 설치됨 → ${roles_label:-(설치만)}"
+        if out="$(cd "$PROJECT_DIR" && claude plugin install "$key" --scope local 2>&1)"; then
+            echo "  ✅  $key 새로 설치됨 (프로젝트 local)"
         else
-            echo -e "${YELLOW}  ⚠️  $key 설치 실패 (수동 확인: claude plugin install $key)${NC}"
+            echo -e "${YELLOW}  ⚠️  $key 설치 실패 (수동 확인: claude plugin install $key --scope local)${NC}"
         fi
     done
 }
 install_claude_plugins
 
-ensure_playwright_browser claude
+ensure_playwright_browser
 
 GSTACK_DIR="$HOME/.claude/skills/gstack"
 
 install_claude_gstack() {
-    # gstack 스킬을 배정받은 Claude 역할이 있으면 공식 위치에 공식 setup으로 설치한다.
+    # gstack 스킬 목록이 있으면 공식 위치에 공식 setup으로 설치한다.
     # 이미 설치돼 있으면 건드리지 않는다. 갱신은 gstack 자체 업데이트(/gstack-upgrade)가 맡는다.
     # ponytail: clone 후 setup이 실패한 설치본도 다음 실행에서 설치됨으로 본다. 수동 재실행을 안내한다.
-    local i roles=""
-    for ((i = 0; i < PANE_COUNT; i++)); do
-        if [ "${MEMBER_AGENTS[$i]}" = claude ] && [ -n "${CLAUDE_GSTACK_SKILL_SETS[${MEMBER_NAMES[$i]}]:-}" ]; then
-            roles+=" ${MEMBER_NAMES[$i]}"
-        fi
-    done
-    roles="${roles# }"
-    [ -n "$roles" ] || return 0
+    [ "${#CLAUDE_GSTACK_SKILLS[@]}" -gt 0 ] || return 0
     if [ -x "$GSTACK_DIR/setup" ]; then
-        echo "  ℹ️  gstack 이미 설치됨 → $roles"
+        echo "  ℹ️  gstack 이미 설치됨"
         return 0
     fi
     if ! command -v bun >/dev/null; then
@@ -1182,9 +929,9 @@ install_claude_gstack() {
         return 1
     fi
     git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$GSTACK_DIR" -q || return 1
-    # 비대화형 setup은 질문 없이 기본값을 쓴다. 등록되는 전역 훅은 팀 파인(--setting-sources project)에 로드되지 않는다.
+    # 비대화형 setup은 질문 없이 기본값을 쓴다. 전역 훅(~/.claude/settings.json)은 팀 파인에도 로드된다.
     if (cd "$GSTACK_DIR" && timeout 600 ./setup --host claude </dev/null); then
-        echo "  ✅  gstack 새로 설치됨 → $roles"
+        echo "  ✅  gstack 새로 설치됨"
     else
         echo -e "${YELLOW}  ⚠️  gstack setup 실패 또는 timeout (수동 확인: cd $GSTACK_DIR && ./setup --host claude)${NC}" >&2
         return 1
@@ -1192,85 +939,47 @@ install_claude_gstack() {
 }
 install_claude_gstack || true
 
-# ── Claude — 역할별 스킬 제한 ──────────────────────────────
-# 역할별 cwd에 필요한 스킬만 링크하고 project 설정 소스로 전역 스킬을 차단한다.
-# 제외되는 전역 훅·플러그인 설정은 실행 시 명시 주입한다.
-# 홈 아래 프로젝트에서는 전역 rules·CLAUDE.md가 계속 로드된다.
-step "Claude — 런타임 준비 (공통 지침 병합·역할별 스킬 제한)..."
+# ── Claude — 런타임 준비 ───────────────────────────────────
+# 파인은 프로젝트 루트에서 뜨므로 gstack 스킬은 프로젝트 .claude/skills/에 링크하고 git 로컬 제외 목록에 올린다.
+step "Claude — 런타임 준비 (gstack 스킬 링크)..."
 
-# 배분은 CLAUDE_{플러그인}_SKILL_SETS를 따른다. 스킬이 없어도 역할 cwd는 만든다.
-# 전역 규칙은 홈 아래 프로젝트에서 자동 상속하므로 별도로 주입하지 않는다.
-
-# 커스터마이즈 지침은 team/common/AGENTS.md에 둔다. 예전 team/common.md는 더 이상 읽지 않는다.
-[ ! -f "$PROJECT_DIR/team/common.md" ] || echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/team/common.md 는 무시됩니다 — 프로젝트 지침은 team/common/AGENTS.md에 두세요${NC}"
-# CLAUDE.md와 AGENTS.md가 같은 실제 파일이면 CLAUDE.md의 @AGENTS.md가 자기 자신을 import하게 되므로 건너뛴다.
-if [ "$(realpath "$PROJECT_DIR/CLAUDE.md" 2>/dev/null || echo c)" != "$(realpath "$PROJECT_DIR/AGENTS.md" 2>/dev/null || echo a)" ]; then
-    merge_team_md CLAUDE.md team "팀 공통 지침" || true
+# 폴더가 symlink면 링크가 프로젝트 밖에 생기므로 만들지 않는다.
+if [ -L "$PROJECT_DIR/.claude" ] || [ -L "$PROJECT_DIR/.claude/skills" ]; then
+    echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/.claude 또는 그 skills 폴더가 symlink라 gstack 스킬을 링크하지 않습니다${NC}"
+elif [ -d "$GSTACK_DIR" ]; then
+    link_gstack_skills "$GSTACK_DIR" "$PROJECT_DIR/.claude/skills" "${CLAUDE_GSTACK_SKILLS[@]}"
 fi
-# AGENTS.md 참조 줄은 Claude 전용 팀에도 공급자와 무관하게 기록한다(CLAUDE.md가 import).
-merge_team_md AGENTS.md codex "공통 지침(AGENTS.md)" || true
-
-for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
-    [ "${MEMBER_AGENTS[$role_index]}" = "claude" ] || continue
-    role="${MEMBER_NAMES[$role_index]}"
-    role_skills_dir="$TEAM_SKILLS_ROOT/$role/.claude/skills"
-    mkdir -p "$role_skills_dir"
-    # 서브에이전트 탐색은 cwd에서 저장소 루트까지만 올라가므로, git이 아닌 프로젝트에서도 찾도록 역할 cwd에 링크한다.
-    # --add-dir는 프로젝트 .claude/skills까지 불러와 역할별 스킬 제한을 깨므로 쓰지 않는다.
-    if [ -d "$PROJECT_DIR/.claude/agents" ]; then
-        link_owned_skill "$(realpath "$PROJECT_DIR/.claude/agents")" "$TEAM_SKILLS_ROOT/$role/.claude/agents" "$TEAM_SKILLS_ROOT/$role" || true
-    fi
-    granted=()
-    for plugin_key in "${!CLAUDE_PLUGIN_ROLES[@]}"; do
-        plugin="${plugin_key%@*}"
-        role_skill_list="$(plugin_skill_set CLAUDE "$plugin" "$role")"
-        [ -n "$role_skill_list" ] || continue
-        # 설치 명세가 가리키는 그 마켓플레이스의 설치본만 쓴다(동명 플러그인 오인 방지).
-        plugin_root=""
-        if plugin_dir="$(claude_plugin_dir "$plugin_key")"; then
-            plugin_root="$plugin_dir/skills"
-        fi
-        link_plugin_skills "$plugin" "$plugin_root" $role_skill_list
-    done
-    if [ -n "${CLAUDE_GSTACK_SKILL_SETS[$role]:-}" ]; then
-        link_plugin_skills gstack "$GSTACK_DIR" ${CLAUDE_GSTACK_SKILL_SETS[$role]}
-    fi
-    echo "  $role: ${granted[*]:-(Claude 역할별 스킬 없음)}"
-done
-echo -e "${GREEN}  ✅ Claude 역할별 런타임 디렉터리 준비 완료${NC}"
+echo -e "${GREEN}  ✅ Claude 런타임 준비 완료${NC}"
 
 fi
 
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
 
-# ── Codex — 필요한 plugin·skill 설치 ──────────────────────────────────
-step "Codex — 필요한 plugin·skill 설치..."
+# ── Codex — 필요한 plugin, skill 설치 ──────────────────────────────────
+step "Codex — 필요한 plugin, skill 설치..."
 
 base_codex_home="${CODEX_HOME:-$HOME/.codex}"
-codex_assets_home="$TEAM_SKILLS_ROOT/_assets/codex-home"
 
 write_codex_role_plugins() {
-    # 기본 모델 설정을 매번 상속하고 배정 플러그인만 켠다. 명시한 실행 인자가 우선한다.
-    local role="$1" role_home="$2" base_config="${base_codex_home:-}/config.toml" plugin
+    # 기본 모델 설정을 매번 상속하고 목록의 플러그인을 모두 켠다. 명시한 실행 인자가 우선한다.
+    local role_home="$1" base_config="${base_codex_home:-}/config.toml" plugin
     mkdir -p "$role_home"
     {
-        # 기본 홈의 첫 TOML 테이블 앞에 있는 모델·추론 설정만 상속한다. 없는 파일·키는 생략한다.
+        # 기본 홈의 첫 TOML 테이블 앞에 있는 모델, 추론 설정만 상속한다. 없는 파일, 키는 생략한다.
         [ ! -f "$base_config" ] ||
             awk '/^[[:space:]]*\[/ { exit } /^[[:space:]]*(model|model_reasoning_effort)[[:space:]]*=/ { print }' "$base_config"
         printf '[plugins._default]\nenabled = false\n'
-        for plugin in "${!CODEX_PLUGIN_ROLES[@]}"; do
-            role_in "${CODEX_PLUGIN_ROLES[$plugin]}" "$role" || continue
+        for plugin in "${CODEX_PLUGINS[@]}"; do
             printf '\n[plugins."%s"]\nenabled = true\n' "$plugin"
         done
-        if role_in "${CODEX_PLAYWRIGHT_ROLES:-}" "$role"; then
-            printf '\n[mcp_servers.playwright]\ncommand = "npx"\nargs = ["-y", "@playwright/mcp@latest"]\nenv = { PLAYWRIGHT_MCP_HEADLESS = "true", PLAYWRIGHT_MCP_BROWSER = "chromium" }\n'
-        fi
+        # Playwright MCP는 공식 카탈로그에 플러그인이 없어 config.toml에 MCP로 넣는다.
+        printf '\n[mcp_servers.playwright]\ncommand = "npx"\nargs = ["-y", "@playwright/mcp@latest"]\nenv = { PLAYWRIGHT_MCP_HEADLESS = "true", PLAYWRIGHT_MCP_BROWSER = "chromium" }\n'
     } > "$role_home/config.toml"
 }
 
 link_codex_base_assets() {
-    # 인증·시스템 스킬·공식 marketplace snapshot(카탈로그)을 기본 홈에서 연결한다.
-    # config·plugin cache는 홈마다 분리된 채 유지된다.
+    # 인증, 시스템 스킬, 공식 marketplace snapshot(카탈로그)을 기본 홈에서 연결한다.
+    # config, plugin cache는 홈마다 분리된 채 유지된다.
     local home="$1"
     mkdir -p "$home/skills" "$home/.tmp"
     if [ -f "$base_codex_home/auth.json" ]; then
@@ -1286,132 +995,38 @@ link_codex_base_assets() {
     fi
 }
 
-codex_plugin_source() {
-    # 사용법: codex_plugin_source <plugin@marketplace> <cache|skills> [제외할 홈]
-    # 기본 홈 → 자산 홈 → 역할 홈 순으로 찾아 cache는 버전 디렉터리, skills는 그 안의 skills를 출력한다.
-    local key="$1" want="$2" skip="${3:-}" home version
-    for home in "$base_codex_home" "$codex_assets_home" "$TEAM_SKILLS_ROOT"/*/.codex-home; do
-        [ -d "$home" ] || continue
-        [ "$home" != "$skip" ] || continue
-        version="$(codex_plugin_cache "$home" "$key")" || continue
-        if [ "$want" = skills ]; then
-            [ -d "$version/skills" ] || continue
-            printf '%s\n' "$version/skills"
-        else
-            printf '%s\n' "$version"
-        fi
-        return 0
-    done
-    # 원격 카탈로그(openai-curated-remote) 플러그인은 설치본 없이 snapshot만 있을 수 있다.
-    if [ "$want" = skills ] && [[ "${key##*@}" == openai-curated* ]] && [ -d "$base_codex_home/.tmp/plugins/plugins/${key%@*}/skills" ]; then
-        printf '%s\n' "$base_codex_home/.tmp/plugins/plugins/${key%@*}/skills"
-        return 0
-    fi
-    return 1
-}
-
 prepare_codex_role_home() {
-    # 역할 홈을 재사용하며 다른 홈의 설치본은 재설치 없이 연결한다.
+    # 격리된 역할 홈을 재사용하며 목록의 플러그인을 모두 설치한다(Codex 플러그인 설치에는 scope 옵션이 없다).
     local role="$1" role_home="$2" plugin
     mkdir -p "$role_home/skills"
-    write_codex_role_plugins "$role" "$role_home"
+    write_codex_role_plugins "$role_home"
     link_codex_base_assets "$role_home"
     if ! CODEX_HOME="$role_home" codex login status >/dev/null 2>&1; then
         echo -e "${RED}  ❌ $role: 격리된 CODEX_HOME에서 기존 Codex 인증을 사용할 수 없습니다.${NC}" >&2
         return 1
     fi
 
-    local role_plugins=()
-    for plugin in "${!CODEX_PLUGIN_ROLES[@]}"; do
-        role_in "${CODEX_PLUGIN_ROLES[$plugin]}" "$role" || continue
-        role_plugins+=("$plugin")
-    done
-    [ ${#role_plugins[@]} -gt 0 ] || return 0
-
-    local base_cache link_dir
-    for plugin in "${role_plugins[@]}"; do
+    for plugin in "${CODEX_PLUGINS[@]}"; do
         if codex_plugin_cache "$role_home" "$plugin" >/dev/null; then
-            echo "  ℹ️  $plugin 이미 설치됨 → $role"
-        elif base_cache="$(codex_plugin_source "$plugin" cache "$role_home")"; then
-            # 캐시만 공유하고 활성화는 역할별 config.toml로 격리한다.
-            link_dir="$role_home/plugins/cache/${plugin##*@}/${plugin%@*}"
-            mkdir -p "$(dirname "$link_dir")"
-            [ -L "$link_dir" ] || rm -rf "$link_dir"
-            ln -sfn "$(realpath "$(dirname "$base_cache")")" "$link_dir"
-            echo "  ℹ️  $plugin 로컬에 이미 설치됨(다른 홈 설치본 재사용) → $role"
+            echo "  ℹ️  $plugin 이미 설치됨"
         elif CODEX_HOME="$role_home" codex plugin add "$plugin" >/dev/null; then
-            echo "  ✅  $plugin 새로 설치됨 → $role"
+            echo "  ✅  $plugin 새로 설치됨"
         else
             echo -e "${YELLOW}  ⚠️  $role: Codex 플러그인 설치 실패: $plugin${NC}" >&2
         fi
     done
 }
 
-codex_role_matches() {
-    # 사용법: codex_role_matches <plugin@marketplace> <skills|plugin>
-    # Codex 파인 중 그 플러그인의 선택 스킬을 받는(skills) 또는 플러그인을 활성화하는(plugin) 역할이 있으면 0.
-    local key="$1" want="$2" i role
-    for ((i = 0; i < PANE_COUNT; i++)); do
-        [ "${MEMBER_AGENTS[$i]}" = "codex" ] || continue
-        role="${MEMBER_NAMES[$i]}"
-        if [ "$want" = skills ]; then
-            [ -z "$(plugin_skill_set CODEX "${key%@*}" "$role")" ] || return 0
-        elif role_in "${CODEX_PLUGIN_ROLES[$key]:-}" "$role"; then
-            return 0
-        fi
-    done
-    return 1
-}
-
-prepare_codex_skill_sources() {
-    # 선택 스킬에만 필요한 설치본은 전역 설정을 건드리지 않도록 팀 자산 홈에 둔다.
-    local key keys=()
-    if [ "${#CODEX_PLUGIN_ROLES[@]}" -gt 0 ]; then
-        mapfile -t keys < <(printf '%s\n' "${!CODEX_PLUGIN_ROLES[@]}" | sort)
-    fi
-    for key in "${keys[@]}"; do
-        if ! provider_plugin_needed codex "$key"; then
-            if codex_plugin_cache "$base_codex_home" "$key" >/dev/null; then
-                echo "  ℹ️  $key 이미 설치됨 (Codex 역할에 필요 없음)"
-            else
-                echo "  ⏭️  $key 건너뜀 (Codex 역할에 필요 없음)"
-            fi
-            continue
-        fi
-        codex_role_matches "$key" skills || continue
-        if codex_plugin_source "$key" skills >/dev/null; then
-            echo "  ℹ️  $key 스킬 원본 이미 있음"
-            continue
-        fi
-        # 활성화하는 Codex 역할이 있으면 역할 홈 준비에서 설치되므로 여기서 또 설치하지 않는다.
-        if codex_role_matches "$key" plugin; then
-            echo "  ℹ️  $key 역할 홈 설치본을 스킬 원본으로 사용"
-            continue
-        fi
-        link_codex_base_assets "$codex_assets_home"
-        if CODEX_HOME="$codex_assets_home" codex plugin add "$key" >/dev/null; then
-            echo "  ✅  $key 스킬 원본으로 새로 설치됨"
-        else
-            echo -e "${YELLOW}  ⚠️  Codex 플러그인 설치 실패: $key (스킬 원본)${NC}" >&2
-        fi
-    done
-}
-
 codex_gstack_skills() {
-    local role="$1" skill
-    for skill in ${CODEX_GSTACK_SKILL_SETS[$role]:-}; do
+    local skill
+    for skill in "${CODEX_GSTACK_SKILLS[@]}"; do
         printf 'gstack-%s\n' "${skill#gstack-}"
     done
 }
 
 prepare_codex_gstack() {
-    local i skill needed=() missing=false roles=""
-    for ((i = 0; i < PANE_COUNT; i++)); do
-        [ "${MEMBER_AGENTS[$i]}" = codex ] || continue
-        [ -z "$(codex_gstack_skills "${MEMBER_NAMES[$i]}")" ] || roles+=" ${MEMBER_NAMES[$i]}"
-        mapfile -t -O "${#needed[@]}" needed < <(codex_gstack_skills "${MEMBER_NAMES[$i]}")
-    done
-    roles="${roles# }"
+    local skill needed=() missing=false
+    mapfile -t needed < <(codex_gstack_skills)
     [ "${#needed[@]}" -gt 0 ] || return 0
 
     local root="$TEAM_SKILLS_ROOT/_assets/gstack"
@@ -1420,10 +1035,10 @@ prepare_codex_gstack() {
         [ -f "$install_home/skills/$skill/SKILL.md" ] || missing=true
     done
     if [ "$missing" != true ]; then
-        echo "  ℹ️  gstack 이미 설치됨 → $roles"
+        echo "  ℹ️  gstack 이미 설치됨"
         return 0
     fi
-    # 기본 설치는 Core 팩만 깐다. 배정 스킬을 --include로 지정해야 diagram·health 등 선택 팩 스킬이 생긴다.
+    # 기본 설치는 Core 팩만 깐다. 배정 스킬을 --include로 지정해야 diagram, health 등 선택 팩 스킬이 생긴다.
     local includes; includes="$(printf '%s\n' "${needed[@]#gstack-}" | sort -u | paste -sd,)"
     mkdir -p "$root" "$install_home" "$root/state" "$root/tmp" "$root/bun-cache" || return 1
     if [ ! -x "$source/setup" ]; then
@@ -1439,58 +1054,42 @@ prepare_codex_gstack() {
     for skill in "${needed[@]}"; do
         [ -f "$install_home/skills/$skill/SKILL.md" ] || return 1
     done
-    echo "  ✅  gstack 새로 설치됨 → $roles"
+    echo "  ✅  gstack 새로 설치됨"
 }
 
-prepare_codex_skill_sources
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
     role="${MEMBER_NAMES[$role_index]}"
     prepare_codex_role_home "$role" "$TEAM_SKILLS_ROOT/$role/.codex-home"
 done
-ensure_playwright_browser codex
+ensure_playwright_browser
 
 if ! prepare_codex_gstack; then
     echo -e "${YELLOW}⚠️  Codex gstack 설치 실패. 다음 실행에서 재시도합니다.${NC}" >&2
 fi
 
 # ── Codex — 런타임 준비 ──────────────────────────────────
-step "Codex — 런타임 준비 (공통 지침 병합·역할별 스킬 제한)..."
+step "Codex — 런타임 준비 (gstack 스킬 링크)..."
 
+# 프로젝트 루트에서 뜨므로 프로젝트의 AGENTS.md와 .codex/agents는 그대로 읽힌다. gstack 스킬만 격리된 CODEX_HOME에 링크한다.
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
     role="${MEMBER_NAMES[$role_index]}"
-    role_skills_dir="$TEAM_SKILLS_ROOT/$role/.agents/skills"
-    mkdir -p "$role_skills_dir"
-    # 프로젝트 .codex/agents의 서브에이전트를 역할 cwd에서도 찾도록 링크한다(Claude와 같은 방식).
-    if [ -d "$PROJECT_DIR/.codex/agents" ]; then
-        link_owned_skill "$(realpath "$PROJECT_DIR/.codex/agents")" "$TEAM_SKILLS_ROOT/$role/.codex/agents" "$TEAM_SKILLS_ROOT/$role" || true
+    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ]; then
+        mapfile -t gstack_skills < <(codex_gstack_skills)
+        link_gstack_skills "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" "$TEAM_SKILLS_ROOT/$role/.codex-home/skills" "${gstack_skills[@]}"
     fi
-    granted=()
-    for plugin_key in "${!CODEX_PLUGIN_ROLES[@]}"; do
-        plugin="${plugin_key%@*}"
-        role_skill_list="$(plugin_skill_set CODEX "$plugin" "$role")"
-        [ -n "$role_skill_list" ] || continue
-        plugin_root="$(codex_plugin_source "$plugin_key" skills || true)"
-        link_plugin_skills "$plugin" "$plugin_root" $role_skill_list
-    done
-    gstack_skills="$(codex_gstack_skills "$role")"
-    if [ -n "$gstack_skills" ] && [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ]; then
-        link_plugin_skills gstack "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" $gstack_skills
-    fi
-    echo "  $role: ${granted[*]:-(Codex 역할별 스킬 없음)}"
 done
-echo -e "${GREEN}  ✅ Codex 역할별 런타임 디렉터리 준비 완료${NC}"
-
+echo -e "${GREEN}  ✅ Codex 런타임 준비 완료${NC}"
 fi
 
-# ── 공통 (Claude·Codex) — Chromium 시스템 라이브러리 ──────
+# ── 공통 (Claude, Codex) — Chromium 시스템 라이브러리 ──────
 ensure_chromium_deps() {
-    # Playwright MCP·gstack이 받은 Chromium이 시스템 라이브러리(libnss3 등) 부족으로 뜨지 않으면
+    # Playwright MCP, gstack이 받은 Chromium이 시스템 라이브러리(libnss3 등) 부족으로 뜨지 않으면
     # 파인 기동 전에 공식 install-deps로 설치한다. 내부에서 sudo를 쓰므로 터미널에서 비밀번호를 물을 수 있다.
     local bin missing=""
     command -v apt-get >/dev/null && command -v ldd >/dev/null || return 0
-    # ponytail: 기본 캐시 배치만 본다. PLAYWRIGHT_BROWSERS_PATH=0·GSTACK_CHROMIUM_PATH 같은 비기본 위치는 수동 설치 안내로 대신한다.
+    # ponytail: 기본 캐시 배치만 본다. PLAYWRIGHT_BROWSERS_PATH=0, GSTACK_CHROMIUM_PATH 같은 비기본 위치는 수동 설치 안내로 대신한다.
     for bin in "${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"/chromium*/chrome*/chrome*; do
         [ -f "$bin" ] && [ -x "$bin" ] || continue
         missing="$(ldd "$bin" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ')"
@@ -1501,18 +1100,18 @@ ensure_chromium_deps() {
     if [ -t 0 ] && npx -y playwright install-deps chromium; then
         echo -e "  ${GREEN}✅ Chromium 시스템 라이브러리 설치 완료${NC}"
     else
-        echo -e "${YELLOW}  ⚠️  설치하지 못했습니다. 브라우저 스킬(Playwright MCP, gstack qa-only·design-review·diagram)이 동작하지 않습니다.${NC}" >&2
+        echo -e "${YELLOW}  ⚠️  설치하지 못했습니다. 브라우저 스킬(Playwright MCP, gstack qa-only, design-review, diagram)이 동작하지 않습니다.${NC}" >&2
         echo -e "${YELLOW}     수동 설치: npx -y playwright install-deps chromium${NC}" >&2
     fi
 }
 ensure_chromium_deps
 
-# ── 공통 (Claude·Codex) — TMUX 세션 & 레이아웃 구성 ───────
-step "공통 (Claude·Codex) — TMUX 세션 & 레이아웃 구성..."
+# ── 공통 (Claude, Codex) — TMUX 세션 & 레이아웃 구성 ───────
+step "공통 (Claude, Codex) — TMUX 세션 & 레이아웃 구성..."
 
 # 초기 레이아웃에 충분한 크기를 확보한다. 접속 후에는 클라이언트 크기를 따른다.
 create_team_session() {
-    # 팀 창·파인 번호만 0부터 맞추고 사용자 전역 설정은 유지한다.
+    # 팀 창, 파인 번호만 0부터 맞추고 사용자 전역 설정은 유지한다.
     local first_window
     tmux new-session -d -s "$SESSION" -x 220 -y 50
     tmux set-option -t "$SESSION" @project "$PROJECT_DIR"
@@ -1526,7 +1125,7 @@ create_team_session() {
         tmux move-window -s "$SESSION:$first_window" -t "$SESSION:0"
     fi
 }
-# 역할 재기동은 기존 세션·레이아웃을 그대로 쓴다(파인 교체와 표시 갱신은 restart_role_pane에서 끝났다).
+# 역할 재기동은 기존 세션, 레이아웃을 그대로 쓴다(파인 교체와 표시 갱신은 restart_role_pane에서 끝났다).
 if [ -z "$RESTART_ROLE" ]; then
 create_team_session
 tmux set-option -t "$SESSION" @team_runtime_dir "$RUNTIME_DIR"
@@ -1542,14 +1141,14 @@ tmux select-layout -t "$SESSION:0" main-vertical
 
 for ((pane = 0; pane < PANE_COUNT; pane++)); do
     tmux select-pane -t "$SESSION:0.$pane" -T "${MEMBER_NAMES[$pane]}"
-    # pane_title은 에이전트 CLI의 OSC 제목 변경 대상이므로 테두리·창 제목은 @role 옵션으로 표시한다.
+    # pane_title은 에이전트 CLI의 OSC 제목 변경 대상이므로 테두리, 창 제목은 @role 옵션으로 표시한다.
     tmux set-option -p -t "$SESSION:0.$pane" @role "${MEMBER_NAMES[$pane]}"
     tmux set-option -p -t "$SESSION:0.$pane" @team_start_state starting
     tmux set-option -p -t "$SESSION:0.$pane" @model_info "${SPEC_MEMBER_MODELS[$pane]} ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}"
 done
 
 tmux set-option -t "$SESSION" pane-border-status top
-tmux set-option -t "$SESSION" pane-border-format " #{@role} · #{@model_info} "
+tmux set-option -t "$SESSION" pane-border-format " #{@role}, #{@model_info} "
 tmux set-option -t "$SESSION" set-titles on
 tmux set-option -t "$SESSION" set-titles-string "#{@role}"
 tmux set-option -t "$SESSION" allow-rename off
@@ -1558,8 +1157,8 @@ tmux set-option -t "$SESSION" mouse on
 echo "  ✅ 레이아웃 구성 완료 (${PANE_COUNT} panes)"
 fi
 
-# ── 공통 (Claude·Codex) — 에이전트 자동 실행 ──────────────
-step "공통 (Claude·Codex) — 파인별 에이전트 실행 중 (${used_agents_list})... (병렬)"
+# ── 공통 (Claude, Codex) — 에이전트 자동 실행 ──────────────
+step "공통 (Claude, Codex) — 파인별 에이전트 실행 중 (${used_agents_list})... (병렬)"
 
 # codex의 --add-dir는 존재하는 경로만 받는다. say의 lazy mkdir은
 # codex sandbox(workspace-write) 안에서 막히므로 파인 기동 전에 미리 만든다.
@@ -1595,13 +1194,11 @@ done
 
 for ((pane = 0; pane < PANE_COUNT; pane++)); do
     wait "${start_pids[$pane]}" && start_rcs[$pane]=0 || start_rcs[$pane]=$?
-    echo -n "  Pane ${RESTART_PANE:-$pane} (${MEMBER_NAMES[$pane]}, ${MEMBER_AGENTS[$pane]} · ${SPEC_MEMBER_MODELS[$pane]} · ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}): "
+    echo -n "  Pane ${RESTART_PANE:-$pane} (${MEMBER_NAMES[$pane]}, ${MEMBER_AGENTS[$pane]}, ${SPEC_MEMBER_MODELS[$pane]}, ${SPEC_MEMBER_REASONING_EFFORTS[$pane]:-effort 비어 있음}): "
     if [ "${start_rcs[$pane]}" -eq 0 ]; then
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state ready || true
         # 수신 확인 훅을 받은 파인 표시. team status는 이 표시가 없는 파인의 수신 상태를 미지원으로 보여 준다.
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_receipt 1 || true
-        # 인계 표를 받은 파인 표시. say는 이 파인의 보고 마커를 Task·Result 형식으로만 남긴다.
-        tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_handoff 1 || true
         echo -e "${GREEN}✅ 실행 완료${NC}"
     else
         tmux set-option -p -t "$SESSION:0.${RESTART_PANE:-$pane}" @team_start_state failed || true
@@ -1618,7 +1215,7 @@ if [ ${#failed_panes[@]} -gt 0 ]; then
     exit 1
 fi
 if [ -n "$RESTART_ROLE" ]; then
-    echo -e "\n${GREEN}✅ '$RESTART_ROLE' 재기동 완료 (${MEMBER_AGENTS[0]} · ${SPEC_MEMBER_MODELS[0]})${NC}"
+    echo -e "\n${GREEN}✅ '$RESTART_ROLE' 재기동 완료 (${MEMBER_AGENTS[0]}, ${SPEC_MEMBER_MODELS[0]})${NC}"
     exit 0
 fi
 echo -e "\n${GREEN}"

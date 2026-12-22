@@ -1,5 +1,5 @@
 #!/bin/bash
-# install/wsl.sh·install/mac.sh의 에이전트 선택, 혼합 팀 판독, 플랫폼 사전 조건 안내를 스텁으로 검증한다.
+# install/wsl.sh, install/mac.sh의 에이전트 선택, 혼합 팀 판독, 플랫폼 사전 조건 안내를 스텁으로 검증한다.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -32,23 +32,25 @@ export PATH="$stub/bin:$PATH"
 proj="$test_dir/proj"; mkdir -p "$proj/team"
 write_members() {
     # 첫 인자 경로에 SESSION과 모델별 멤버 줄을 가진 members.conf를 쓴다.
-    local f="$1" i=0 m; shift
+    # 인자 순서대로 claude, codex 줄을 쓴다(팀은 두 파인 고정).
+    local f="$1" m; shift
     printf 'SESSION=t\n' > "$f"
-    for m in "$@"; do i=$((i + 1)); printf 'r%s|%s|low\n' "$i" "$m" >> "$f"; done
+    [ $# -gt 0 ] && printf '%s|low\n' "$1" >> "$f"
+    [ $# -gt 1 ] && printf '%s|low\n' "$2" >> "$f"
+    return 0
 }
 
-# ── 1. 이름·잔여 참조 ───────────────────────────────────────────
+# ── 1. 이름, 잔여 참조 ───────────────────────────────────────────
 for f in install/wsl.sh install/mac.sh lib/setup-common.sh; do bash -n "$repo_dir/$f"; done
 [ ! -e "$repo_dir/setup-native.sh" ] || fail 'setup-native.sh가 남아 있음'
 ! "$real_git" -C "$repo_dir" grep -n 'setup-native' -- . ':!tests/' >/dev/null || fail 'setup-native 참조가 남아 있음'
 
-# ── 2. WSL: 에이전트 선택·혼합 팀 ───────────────────────────────
+# ── 2. WSL: 에이전트 선택, 혼합 팀 ───────────────────────────────
 write_members "$proj/team/members.conf" claude-x gpt-x   # 저장소 members.conf 대신 고정 입력을 사용
 out="$("$repo_dir/install/wsl.sh" "$proj")"       # 혼합 팀
 grep -q '설치 대상 공급자: claude codex' <<< "$out" || fail '혼합 팀이 둘 다 설치 대상이 아님'
-write_members "$proj/team/members.conf" gpt-x gpt-x     # 프로젝트 members.conf가 저장소 것을 대체
-out="$("$repo_dir/install/wsl.sh" "$proj")"
-grep -q '설치 대상 공급자: codex' <<< "$out" && ! grep -q 'claude CLI' <<< "$out" || fail '프로젝트 config(codex)가 반영되지 않음'
+write_members "$proj/team/members.conf" gpt-x gpt-x     # claude는 Claude 고정이라 거부된다
+"$repo_dir/install/wsl.sh" "$proj" >/dev/null 2>&1 && fail 'claude가 Codex인 구성을 통과시킴'
 write_members "$proj/team/members.conf" "" ""            # 빈 모델은 기본값 없이 중단
 "$repo_dir/install/wsl.sh" "$proj" >/dev/null 2>&1 && fail '빈 MEMBER_AGENTS를 통과시킴'
 write_members "$proj/team/members.conf"
@@ -57,18 +59,18 @@ write_members "$proj/team/members.conf" gemini-x
 "$repo_dir/install/wsl.sh" "$proj" >/dev/null 2>&1 && fail '잘못된 모델 접두사를 통과시킴'
 "$repo_dir/install/wsl.sh" --agent foo "$proj" >/dev/null 2>&1 && fail '제거된 --agent를 통과시킴'
 
-# 값 없는 옵션, 재실행(멱등), 공백 경로(프로젝트·저장소 모두)
+# 값 없는 옵션, 재실행(멱등), 공백 경로(프로젝트, 저장소 모두)
 for bad in "--agent" "--agent="; do
     err="$("$repo_dir/install/wsl.sh" $bad 2>&1)" && fail "'$bad'를 통과시킴"
     [ -n "$err" ] || fail "'$bad' 오류 메시지 없음"
 done
 "$repo_dir/install/wsl.sh" "$proj" extra >/dev/null 2>&1 && fail '프로젝트 경로 2개를 통과시킴'
 "$repo_dir/install/wsl.sh" "$test_dir/없는 경로" >/dev/null 2>&1 && fail '없는 프로젝트 경로를 통과시킴'
-sp="$test_dir/공백 프로젝트 dir"; mkdir -p "$sp/team"; write_members "$sp/team/members.conf" gpt-x
+sp="$test_dir/공백 프로젝트 dir"; mkdir -p "$sp/team"; write_members "$sp/team/members.conf" claude-x gpt-x
 first="$("$repo_dir/install/wsl.sh" "$sp")"; second="$("$repo_dir/install/wsl.sh" "$sp")"
 [ "$first" = "$second" ] || fail '재실행 결과가 다름'
 grep -q "setup-team.sh $sp" <<< "$first" || fail '공백 프로젝트 경로가 안내에 보존되지 않음'
-grep -q '설치 대상 공급자: codex' <<< "$first" || fail '공백 경로 프로젝트의 config를 못 읽음'
+grep -q '설치 대상 공급자: claude codex' <<< "$first" || fail '공백 경로 프로젝트의 config를 못 읽음'
 cp -r "$repo_dir" "$test_dir/저장소 사본 dir"
 "$test_dir/저장소 사본 dir/install/wsl.sh" "$sp" >/dev/null || fail '공백이 있는 저장소 경로에서 실패'
 # 플랫폼 가드: macOS(uname=Darwin)에서는 install/wsl.sh가 거부하고 install/mac.sh를 안내한다.
@@ -98,7 +100,7 @@ write_members "$proj/team/members.conf" claude-x gpt-x
 out="$(HOME="$nvmhome" PATH="/mnt/c/Program Files/nodejs:$lean:/usr/bin:/bin" "$repo_dir/install/wsl.sh" "$proj")"
 grep -q 'nvm-codex' <<< "$out" && grep -q 'nvm-claude' <<< "$out" && grep -q 'nvm-node' <<< "$out" || fail 'NVM의 node/claude/codex를 쓰지 않음'
 [ ! -e "$test_dir/npm.log" ] || fail '이미 NVM에 있는 CLI를 재설치함'
-# 한국어 locale이 없으면 locales·CJK 글꼴을 설치하고 locale을 만든다.
+# 한국어 locale이 없으면 locales, CJK 글꼴을 설치하고 locale을 만든다.
 printf '#!/bin/bash\necho "SUDO $*" >> "%s/sudo.log"\n' "$test_dir" > "$lean/sudo"
 printf '#!/bin/bash\n' > "$lean/locale"; chmod +x "$lean/sudo" "$lean/locale"
 HOME="$nvmhome" PATH="$lean:/usr/bin:/bin" "$repo_dir/install/wsl.sh" "$proj" >/dev/null
@@ -123,7 +125,7 @@ out="$("$repo_dir/install/mac.sh" "$proj" 2>&1)" && fail 'bash 3.x에서 성공�
 grep -q 'bash 4+ 설치에 실패' <<< "$out" || fail 'bash 3.x 실패 사유 누락'
 grep -q 'BREW install bash' "$test_dir/brew.log" || fail 'bash 설치를 시도하지 않음'
 printf '#!/bin/bash\nexec /bin/bash "$@"\n' > "$stub/bin/bash"
-# GNU coreutils(timeout·realpath)가 없으면 설치를 시도하고, 끝내 없으면 실패한다.
+# GNU coreutils(timeout, realpath)가 없으면 설치를 시도하고, 끝내 없으면 실패한다.
 mv "$gnubin" "$gnubin.off"
 out="$("$repo_dir/install/mac.sh" "$proj" 2>&1)" && fail 'coreutils 없이 성공으로 끝남'
 grep -q 'GNU coreutils' <<< "$out" && grep -q 'BREW install coreutils' "$test_dir/brew.log" || fail 'coreutils 설치 시도/실패 안내 누락'
@@ -136,12 +138,12 @@ out="$("$repo_dir/install/mac.sh" "$proj" 2>&1)" && fail 'brew 없이 성공으�
 grep -q 'Homebrew가 없습니다' <<< "$out" || fail 'Homebrew 안내 누락'
 rm -f "$proj/team/members.conf"
 
-# ── 3b. 런타임 가드: 파인·훅이 bash 3.2로 뜨지 않게 한다 ─────────
+# ── 3b. 런타임 가드: 파인, 훅이 bash 3.2로 뜨지 않게 한다 ─────────
 for f in setup-team.sh bin/say; do
     [ "$(head -1 "$repo_dir/$f")" = '#!/usr/bin/env bash' ] || fail "$f 셔뱅이 env bash가 아님"
     grep -q 'bash 4+ 필요' "$repo_dir/$f" || fail "$f에 bash 4+ 가드 없음"
 done
-# 최종 PATH에서 Homebrew bash·GNU sort·timeout이 시스템 /usr/bin·/bin보다 먼저 잡혀야 한다.
+# 최종 PATH에서 Homebrew bash, GNU sort, timeout이 시스템 /usr/bin, /bin보다 먼저 잡혀야 한다.
 fakebrew="$test_dir/brew prefix"; mkdir -p "$fakebrew/bin" "$fakebrew/opt/coreutils/libexec/gnubin"
 ln -s /bin/bash "$fakebrew/bin/bash"
 for c in sort timeout realpath; do printf '#!/bin/bash\nexit 0\n' > "$fakebrew/opt/coreutils/libexec/gnubin/$c"; done
@@ -160,7 +162,7 @@ for i in 2 3 4; do
     [[ "$(sed -n ${i}p <<< "$resolved")" == "$fakebrew/opt/coreutils/libexec/gnubin/"* ]] || fail "최종 PATH의 GNU 도구가 시스템 것에 가려짐: $resolved"
 done
 
-# 기존 tmux 서버가 최소 PATH로 떠 있어도 팀 세션·run-shell은 런처가 준비한 PATH를 받는다. 전역 환경은 그대로다.
+# 기존 tmux 서버가 최소 PATH로 떠 있어도 팀 세션, run-shell은 런처가 준비한 PATH를 받는다. 전역 환경은 그대로다.
 if [ -n "$real_tmux" ]; then
     sock="$test_dir/tmux-path.sock"
     tmux() { "$real_tmux" -S "$sock" "$@"; }

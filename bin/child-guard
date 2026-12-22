@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# child-guard — 자식 에이전트의 파인 간 전송, 판정 기록, 커밋을 막는 PreToolUse 훅. 설명은 lib/team-child-guard.py.
+exec python3 -I "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/team-child-guard.py" "$@"

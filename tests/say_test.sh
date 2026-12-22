@@ -16,18 +16,19 @@ case "$1" in
             '#{session_name}:#{window_index}.#{pane_index}')
                 if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then printf '%s\n' 'demo:0.0'; else printf '%s\n' 'demo:0.1'; fi ;;
             '#{session_id}:#{pane_id}')
-                # team-lead(0번) 파인은 대상 파인과 busy 키가 겹치지 않도록 별도 ID를 쓴다.
+                # claude(0번) 파인은 대상 파인과 busy 키가 겹치지 않도록 별도 ID를 쓴다.
                 if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then printf '%s\n' '$7:%0'; else printf '%s\n' "${FAKE_TMUX_STATE:-\$7:%11}"; fi ;;
             '#{pane_dead}') printf '%s\n' "${FAKE_PANE_DEAD:-0}" ;;
             '#{@project}') printf '%s\n' "${FAKE_PROJECT:-}" ;;
             '#{@role}') printf '%s\n' "${FAKE_ROLE:-}" ;;
-            '#{pane_pid}') printf '%s\n' "${FAKE_PANE_PID:-4242}" ;;
-            '#{@team_handoff}') printf '%s\n' "${FAKE_HANDOFF:-}" ;;
+            '#{pane_pid}') if [ -n "${FAKE_PANE_PID_FILE:-}" ]; then cat "$FAKE_PANE_PID_FILE"; else printf '%s\n' "${FAKE_PANE_PID:-4242}"; fi ;;
+            '#{pid}:#{start_time}') printf '%s\n' "${FAKE_SERVER_GEN:-}" ;;
+            '#{@team_start_state}') printf '%s\n' "${FAKE_START_STATE:-}" ;;
         esac
         ;;
     capture-pane)
         if [ -n "${FAKE_LEAD_IDLE:-}" ] && [[ " $* " == *' demo:0.0 '* ]]; then
-            # 전송 실패 알림을 받는 team-lead 파인은 대상 파인의 잔류 화면과 별개로 비어 있다.
+            # 전송 실패 알림을 받는 claude 파인은 대상 파인의 잔류 화면과 별개로 비어 있다.
             printf '\n'
         elif [ -n "${FAKE_CAPTURE_SCREEN:-}" ]; then
             printf '%s\n' "$FAKE_CAPTURE_SCREEN"
@@ -45,6 +46,8 @@ case "$1" in
         ;;
     send-keys)
         printf '%s\n' "$*" >> "$FAKE_TMUX_LOG"
+        # 본문 입력 직후 파인이 respawn된 상황을 흉내 낸다.
+        if [ -n "${FAKE_RESPAWN_ON_LITERAL:-}" ] && [[ " $* " == *' -l '* ]]; then printf '%s\n' "$FAKE_RESPAWN_ON_LITERAL" > "$FAKE_PANE_PID_FILE"; fi
         if [ "${*: -1}" = "Enter" ] && [ -n "${FAKE_ENTER_COUNT_FILE:-}" ]; then
             enter_count="$(cat "$FAKE_ENTER_COUNT_FILE" 2>/dev/null || printf '0')"
             printf '%s\n' "$((enter_count + 1))" > "$FAKE_ENTER_COUNT_FILE"
@@ -62,8 +65,8 @@ chmod +x "$test_dir/bin/tmux"
 
 export PATH="$test_dir/bin:$PATH"
 
-# tmux 대역의 응답은 동기적이다. say 내부의 제출·재시도 간격만 줄인다.
-# 테스트의 폴링과 say의 busy·락 대기는 실제 시간으로 유지한다.
+# tmux 대역의 응답은 동기적이다. say 내부의 제출, 재시도 간격만 줄인다.
+# 테스트의 폴링과 say의 busy, 락 대기는 실제 시간으로 유지한다.
 export SAY_TEST_SCRIPT="$repo_dir/bin/say"
 sleep() {
     if [ "$0" = "$SAY_TEST_SCRIPT" ]; then
@@ -77,12 +80,12 @@ export -f sleep
 
 export SAY_BUSY_DIR="$test_dir/busy"
 export SAY_REPORT_DIR="$test_dir/report"
-# 큐 줄 형식(id, 역할·프로젝트 대조 없음, 본문)으로 적재한다.
+# 큐 줄 형식(id, 역할, 프로젝트 대조 없음, 본문)으로 적재한다.
 ql() { local i=0 b; for b; do printf '%016x\t\t\t%s\n' "$((++i))" "$b"; done; }
 export SAY_QUEUE_DIR="$test_dir/queue"
 export FAKE_TMUX_LOG="$test_dir/tmux.log"
 export FAKE_ENTER_COUNT_FILE="$test_dir/enter-count"
-# team-lead는 0번 파인이므로 실패 알림이 0번 파인(유휴)으로 간다.
+# claude는 0번 파인이므로 실패 알림이 0번 파인(유휴)으로 간다.
 export FAKE_LEAD_IDLE=1
 
 # 역할 주소는 표시용 제목보다 pane @role을 우선한다.
@@ -90,13 +93,12 @@ FAKE_ROLE_PANES='1 architect' FAKE_TITLE_PANES='1 DISPLAY_NAME' FAKE_TMUX_STATE=
     "$repo_dir/bin/say" architect 'role-addressed message'
 grep -q -- '-t :0.1 -l -- role-addressed message' "$test_dir/tmux.log"
 
-# @role이 없는 기존 pane은 이전처럼 제목으로 찾아야 한다.
-FAKE_ROLE_PANES='2 ' FAKE_TITLE_PANES='2 ARCHITECT' FAKE_TMUX_STATE='$7:%9' \
-    "$repo_dir/bin/say" architect 'title-fallback message'
-grep -q -- '-t :0.2 -l -- title-fallback message' "$test_dir/tmux.log"
+# @role이 없는 pane은 제목으로 찾지 않고 알 수 없는 역할로 실패한다.
+! FAKE_ROLE_PANES='2 ' FAKE_TITLE_PANES='2 ARCHITECT' FAKE_TMUX_STATE='$7:%9' \
+    "$repo_dir/bin/say" architect 'title-fallback message' 2>/dev/null
 
-# team-lead 역할이 없으면 team-lead 주소는 알 수 없는 역할로 실패한다(별칭 없음).
-! FAKE_ROLE_PANES='0 tech-writer' FAKE_TITLE_PANES='0 WRITER' "$repo_dir/bin/say" team-lead 'x' 2>/dev/null
+# claude 역할이 없으면 claude 주소는 알 수 없는 역할로 실패한다(별칭 없음).
+! FAKE_ROLE_PANES='0 worker-c' FAKE_TITLE_PANES='0 WRITER' "$repo_dir/bin/say" claude 'x' 2>/dev/null
 
 # 이전 세대 marker는 현재 tmux 고유 ID와 키가 다르므로 전송을 막지 않는다.
 touch "$test_dir/busy/_6__10"
@@ -273,12 +275,12 @@ grep -q 'attempts=3 message=background queued failure' "$test_dir/queue/dropped.
 
 # 빈 메시지는 거부한다.
 if "$repo_dir/bin/say" demo:0.1 '' 2>/dev/null; then echo '빈 메시지가 통과함'; exit 1; fi
-# 첫 글자 !·/ 메시지는 입력창이 명령으로 해석하므로 거부한다.
+# 첫 글자 !, / 메시지는 입력창이 명령으로 해석하므로 거부한다.
 for m in '!ls' '/tmp/plan.md 읽어'; do
     if "$repo_dir/bin/say" demo:0.1 "$m" 2>/dev/null; then echo "명령 접두 메시지가 통과함: $m"; exit 1; fi
 done
 
-# 여러 줄 메시지는 경로·URL을 보존하고 빈 줄만 제거해 한 줄로 합친다.
+# 여러 줄 메시지는 경로, URL을 보존하고 빈 줄만 제거해 한 줄로 합친다.
 FAKE_TMUX_STATE='$7:%30' "$repo_dir/bin/say" demo:0.1 $'see /tmp/a.md\n\nhttps://x.io/y'
 grep -qF -- '-l -- see /tmp/a.md / https://x.io/y' "$test_dir/tmux.log"
 
@@ -303,7 +305,7 @@ grep -q -- 'send-keys -t demo:0.1 C-u' "$test_dir/tmux.log" || grep -q -- 'C-u' 
 ! grep -q '/tmp/team' "$repo_dir/bin/say" "$repo_dir/setup-team.sh" || { echo '/tmp/team-* 경로가 남아 있음'; exit 1; }
 xdg="$test_dir/xdg"; mkdir -p "$xdg"
 ( unset SAY_BUSY_DIR SAY_REPORT_DIR SAY_QUEUE_DIR
-  HOME="$xdg" TMUX_PANE=%1 FAKE_TMUX_STATE='$7:%40' "$repo_dir/bin/say" demo:0.1 'private state dir message' )
+  HOME="$xdg" TMUX_PANE=%1 FAKE_TMUX_STATE='$7:%40' "$repo_dir/bin/say" demo:0.1 '[codex] Task: 1. Result: approved.' )
 test -d "$xdg/.cache/team-busy" && test "$(stat -c %a "$xdg/.cache/team-busy")" = 700 || { echo '기본 busy 경로가 사용자 전용이 아님'; exit 1; }
 test -d "$xdg/.cache/team-say" || { echo '기본 report 경로 누락'; exit 1; }
 
@@ -344,17 +346,17 @@ FAKE_PANE_DEAD=1 FAKE_TMUX_STATE='$7:%34' timeout 5s "$repo_dir/bin/say" --drain
 test "$(cat "$SAY_QUEUE_DIR/demo_0_1")" = $'0000000000000001\t\t\tpreserve after pane exit'
 if grep -q 'preserve after pane exit' "$FAKE_TMUX_LOG"; then exit 1; fi
 
-# ── 수신 상태·복구 (Phase 1) ─────────────────────────────────
+# ── 수신 상태, 복구 (Phase 1) ─────────────────────────────────
 journal="$SAY_QUEUE_DIR/failures.jsonl"; rm -f "$journal" "$SAY_QUEUE_DIR/demo_0_1"
 q="$SAY_QUEUE_DIR/demo_0_1"
 field() { python3 -I -c 'import json,sys; print([json.loads(l) for l in open(sys.argv[1]) if json.loads(l).get("message_id")==sys.argv[2]][int(sys.argv[3])].get(sys.argv[4]))' "$journal" "$1" "$2" "$3"; }
 count_id() { grep -c "\"message_id\": \"$1\"" "$journal" 2>/dev/null || true; }
 
-# ① 즉시 전송은 send-keys 전에 .pending(id·대상 역할·세대)을 남긴다. ③ SAY_MESSAGE_ID를 그대로 쓴다.
-FAKE_ROLE=backend-developer FAKE_PANE_PID=777 SAY_MESSAGE_ID=0123456789abcdef FAKE_TMUX_STATE='$7:%50' \
+# ① 즉시 전송은 send-keys 전에 .pending(id, 대상 역할, 세대)을 남긴다. ③ SAY_MESSAGE_ID를 그대로 쓴다.
+FAKE_ROLE=worker-a FAKE_PANE_PID=777 SAY_MESSAGE_ID=0123456789abcdef FAKE_TMUX_STATE='$7:%50' \
     "$repo_dir/bin/say" demo:0.1 'receipt pending message'
 read -r p_id p_from p_to p_gen p_sha p_epoch < "$SAY_BUSY_DIR/_7__50.pending"
-[ "$p_id" = 0123456789abcdef ] && [ "$p_to" = backend-developer ] && [ "$p_gen" = 777 ] && [[ "$p_sha" =~ ^[0-9a-f]{64}$ ]] \
+[ "$p_id" = 0123456789abcdef ] && [ "$p_to" = worker-a ] && [ "$p_gen" = 777 ] && [[ "$p_sha" =~ ^[0-9a-f]{64}$ ]] \
     || { echo "① .pending 내용 불일치: $p_id $p_from $p_to $p_gen"; exit 1; }
 test "$(stat -c %a "$SAY_BUSY_DIR/_7__50.pending")" = 600
 # ③ 형식이 다른 SAY_MESSAGE_ID는 큐 줄 형식을 깨므로 거부한다.
@@ -367,18 +369,18 @@ if FAKE_CAPTURE_SCREEN='> sticky receipt message' SAY_NOWAIT=1 FAKE_TMUX_STATE='
     "$repo_dir/bin/say" demo:0.1 'sticky receipt message' 2>/dev/null; then echo '② 잔류가 성공으로 처리됨'; exit 1; fi
 test ! -e "$SAY_BUSY_DIR/_7__51.pending" || { echo '② 잔류 뒤 .pending이 남음'; exit 1; }
 
-# ④ 큐에 넣는 줄은 id·역할·프로젝트·본문 4칸이다. 살아 있는 owner 락으로 watcher 기동을 막는다.
+# ④ 큐에 넣는 줄은 id, 역할, 프로젝트, 적재 epoch, 본문 5칸이다. 살아 있는 owner 락으로 watcher 기동을 막는다.
 mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
 printf '%s\n' hook > "$SAY_BUSY_DIR/_7__52"
-FAKE_ROLE=code-reviewer FAKE_PROJECT=/p SAY_MESSAGE_ID=00000000000000a4 FAKE_TMUX_STATE='$7:%52' \
+FAKE_ROLE=codex FAKE_PROJECT=/p SAY_MESSAGE_ID=00000000000000a4 FAKE_TMUX_STATE='$7:%52' \
     "$repo_dir/bin/say" demo:0.1 'queued four field' 2> "$test_dir/enq.err"
-[ "$(cat "$q")" = $'00000000000000a4\tcode-reviewer\t/p\tqueued four field' ] || { echo "④ 큐 줄 형식 불일치: $(cat -A "$q")"; exit 1; }
+[[ "$(cat "$q")" =~ ^00000000000000a4$'\t'codex$'\t'/p$'\t'[0-9]{10}$'\t'queued\ four\ field$ ]] || { echo "④ 큐 줄 형식 불일치: $(cat -A "$q")"; exit 1; }
 grep -q 00000000000000a4 "$test_dir/enq.err" || { echo '④ 안내문에 id 없음'; exit 1; }
 rm -rf "$q" "$q.lock"
 
 # ⑤ 형식이 맞지 않는 줄은 보내지 않고 dropped.log에 남기며 큐에서 지운다.
 printf '%s\n' 'legacy line body' > "$q"
-if ! warning="$(FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' \
+if ! warning="$(FAKE_ROLE=worker-a FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%53' \
     "$repo_dir/bin/say" --drain-one demo:0.1 2>&1)"; then
     printf '⑤ 잘못된 큐 줄 처리 실패\n%s\n' "$warning" >&2
     exit 1
@@ -393,10 +395,10 @@ grep -q 'malformed queue line message=legacy line body' "$SAY_QUEUE_DIR/dropped.
 test ! -s "$q"
 
 # ⑥ 큐 줄 역할 ≠ 파인 역할이면 보내지 않고 원래 역할로 실패 기록, 뒤 줄은 전달한다. ⑦ 프로젝트도 같다.
-for c in 'role_changed:aaaaaaaaaaaaaaaa:code-reviewer:/p:for code-reviewer only' 'project_changed:cccccccccccccccc:backend-developer:/other:for other project'; do
+for c in 'role_changed:aaaaaaaaaaaaaaaa:codex:/p:for codex only' 'project_changed:cccccccccccccccc:worker-a:/other:for other project'; do
     IFS=: read -r reason mid role proj body <<< "$c"
-    printf '%s\t%s\t%s\t%s\n' "$mid" "$role" "$proj" "$body" "bbbbbbbbbbbbbbbb" backend-developer /p "after $reason ok" > "$q"
-    FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE="\$7:%5${#reason}" "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+    printf '%s\t%s\t%s\t%s\n' "$mid" "$role" "$proj" "$body" "bbbbbbbbbbbbbbbb" worker-a /p "after $reason ok" > "$q"
+    FAKE_ROLE=worker-a FAKE_PROJECT=/p FAKE_TMUX_STATE="\$7:%5${#reason}" "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
     ! grep -q -- "$body" "$FAKE_TMUX_LOG" || { echo "$reason: 다른 대상의 본문이 전송됨"; exit 1; }
     grep -q -- "-l -- after $reason ok" "$FAKE_TMUX_LOG" || { echo "$reason: 뒤 줄이 전달되지 않음"; exit 1; }
     [ "$(count_id "$mid")" = 1 ] && [ "$(field "$mid" 0 reason)" = "$reason" ] && [ "$(field "$mid" 0 role)" = "$role" ] \
@@ -407,8 +409,8 @@ for c in 'role_changed:aaaaaaaaaaaaaaaa:code-reviewer:/p:for code-reviewer only'
 done
 
 # ⑧ 3회 실패한 항목은 같은 message_id로 실패 기록이 정확히 1건, attempts=3이다.
-printf '%s\t%s\t%s\t%s\n' dddddddddddddddd backend-developer /p 'sticky four field body' > "$q"
-FAKE_CAPTURE_SCREEN='› sticky four field body' FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%58' \
+printf '%s\t%s\t%s\t%s\n' dddddddddddddddd worker-a /p 'sticky four field body' > "$q"
+FAKE_CAPTURE_SCREEN='› sticky four field body' FAKE_ROLE=worker-a FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%58' \
     timeout 15s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
 [ "$(count_id dddddddddddddddd)" = 1 ] && [ "$(field dddddddddddddddd 0 attempts)" = 3 ] \
     && [ "$(field dddddddddddddddd 0 reason)" = retries_exhausted ] || { echo "⑧ 실패 기록 불일치: $(cat "$journal")"; exit 1; }
@@ -416,7 +418,7 @@ test ! -e "$SAY_BUSY_DIR/_7__58.pending" || { echo '⑧ 실패 뒤 .pending이 �
 
 echo 'say receipt tests passed'
 
-# ── 형식 기반 보고 마커·전송 실패 알림 (Phase 2) ──────────────
+# ── 형식 기반 보고 마커, 전송 실패 알림 (Phase 2) ──────────────
 marker_for() { # <상태 번호> <본문> [큐 적재] — 발신 파인 %1의 마커(키는 가짜 tmux의 FAKE_TMUX_STATE)
     rm -rf "$SAY_REPORT_DIR"; rm -f "$SAY_BUSY_DIR/_7__$1"
     [ -z "${3:-}" ] || printf '%s\n' hook > "$SAY_BUSY_DIR/_7__$1"
@@ -425,33 +427,129 @@ marker_for() { # <상태 번호> <본문> [큐 적재] — 발신 파인 %1의 �
     rm -rf "$q" "$q.lock"
     test -e "$SAY_REPORT_DIR/_7__$1"
 }
-export FAKE_HANDOFF=1
-! marker_for 60 '[backend-developer] Task: 3. Result: question. which file?' || { echo '①마커: question이 보고로 기록됨'; exit 1; }
-! marker_for 61 '[backend-developer] Task: 3. Result: note. fyi' || { echo '①마커: note가 보고로 기록됨'; exit 1; }
-! marker_for 62 '[backend-developer] Result: implemented. no task' || { echo '②마커: Task 없는 보고가 기록됨'; exit 1; }
-marker_for 63 '[backend-developer] Task: 3. Result: implemented. Changed files: a' || { echo '③마커: 형식 보고에 마커 없음'; exit 1; }
-marker_for 64 '[backend-developer] Task: 3. Result: implemented. queued' q || { echo '④마커: 큐 적재 보고에 마커 없음'; exit 1; }
-! marker_for 65 '[backend-developer] Task: 3. Result: question. queued' q || { echo '④마커: 큐 적재 question이 기록됨'; exit 1; }
-unset FAKE_HANDOFF
-marker_for 66 'free form message' || { echo '⑤마커: @team_handoff 없는 파인의 마커 없음'; exit 1; }
+! marker_for 60 '[worker-a] Task: 3. Result: question. which file?' || { echo '①마커: question이 보고로 기록됨'; exit 1; }
+! marker_for 61 '[worker-a] Task: 3. Result: note. fyi' || { echo '①마커: note가 보고로 기록됨'; exit 1; }
+! marker_for 62 '[worker-a] Result: implemented. no task' || { echo '②마커: Task 없는 보고가 기록됨'; exit 1; }
+marker_for 63 '[worker-a] Task: 3. Result: implemented. Changed files: a' || { echo '③마커: 형식 보고에 마커 없음'; exit 1; }
+marker_for 64 '[worker-a] Task: 3. Result: implemented. queued' q || { echo '④마커: 큐 적재 보고에 마커 없음'; exit 1; }
+! marker_for 65 '[worker-a] Task: 3. Result: question. queued' q || { echo '④마커: 큐 적재 question이 기록됨'; exit 1; }
+! marker_for 66 'free form message' || { echo '⑤마커: 형식 없는 메시지가 보고로 기록됨'; exit 1; }
 
-# ⑥ 대상 backend-developer 3회 실패 → team-lead에 Delivery failed 알림(실패 ID 포함), 발신 파인(watcher의 TMUX_PANE) 마커 없음
+# ⑥ 대상 worker-a 3회 실패 → claude에 Delivery failed 알림(실패 ID 포함), 발신 파인(watcher의 TMUX_PANE) 마커 없음
 lead_q="$SAY_QUEUE_DIR/demo_0_0"
 notice_count() { cat "$FAKE_TMUX_LOG" "$lead_q" 2>/dev/null | grep -c 'Result: note. Delivery failed'; true; }
 rm -rf "$SAY_REPORT_DIR" "$lead_q"; : > "$FAKE_TMUX_LOG"
-printf '%s\t%s\t%s\t%s\n' eeeeeeeeeeeeeeee backend-developer /p 'Task: 7. Result: implemented. sticky notify body' > "$q"
-FAKE_LEAD_IDLE=1 FAKE_ROLE_PANES='0 team-lead' FAKE_CAPTURE_SCREEN='› Task: 7. Result: implemented. sticky notify body' FAKE_ROLE=backend-developer FAKE_PROJECT=/p \
+printf '%s\t%s\t%s\t%s\n' eeeeeeeeeeeeeeee worker-a /p 'Task: 7. Result: implemented. sticky notify body' > "$q"
+FAKE_LEAD_IDLE=1 FAKE_ROLE_PANES='0 claude' FAKE_CAPTURE_SCREEN='› Task: 7. Result: implemented. sticky notify body' FAKE_ROLE=worker-a FAKE_PROJECT=/p \
     TMUX_PANE=%1 FAKE_TMUX_STATE='$7:%67' timeout 20s "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
 fid="$(python3 -I -c 'import json,sys; print([json.loads(l)["id"] for l in open(sys.argv[1]) if "eeeeeeeeeeeeeeee" in l][0])' "$journal")"
-grep -qs -- "\[say\] Task: 7. Result: note. Delivery failed to backend-developer. Failure: $fid. Check: team failures" "$FAKE_TMUX_LOG" "$lead_q" \
-    || { echo "⑥ team-lead 알림 없음: $(cat "$FAKE_TMUX_LOG" "$lead_q" 2>/dev/null)"; exit 1; }
+grep -qs -- "\[say\] Task: 7. Result: note. Delivery failed to worker-a. Failure: $fid. Check: team failures" "$FAKE_TMUX_LOG" "$lead_q" \
+    || { echo "⑥ claude 알림 없음: $(cat "$FAKE_TMUX_LOG" "$lead_q" 2>/dev/null)"; exit 1; }
 test ! -e "$SAY_REPORT_DIR/_7__67" || { echo '⑥ 알림이 발신 파인 마커를 남김'; exit 1; }
 for _ in $(seq 1 30); do [ -d "$lead_q.lock" ] || break; sleep 0.2; done
 
-# ⑦ 대상이 team-lead면 알림 없음(Task 없는 본문은 Task: -로 알리는데 그마저 없어야 한다)
+# ⑦ 대상이 claude면 알림 없음(Task 없는 본문은 Task: -로 알리는데 그마저 없어야 한다)
 rm -f "$lead_q"; : > "$FAKE_TMUX_LOG"
-printf '%s\t%s\t%s\t%s\n' ffffffffffffffff team-lead /p 'for team-lead only' > "$q"
-FAKE_ROLE_PANES='0 team-lead' FAKE_ROLE=backend-developer FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%68' "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
-[ "$(notice_count)" = 0 ] || { echo '⑦ 대상 team-lead 실패에 알림이 감'; exit 1; }
+printf '%s\t%s\t%s\t%s\n' ffffffffffffffff claude /p 'for claude only' > "$q"
+FAKE_ROLE_PANES='0 claude' FAKE_ROLE=worker-a FAKE_PROJECT=/p FAKE_TMUX_STATE='$7:%68' "$repo_dir/bin/say" --drain-one demo:0.1 2>/dev/null
+[ "$(notice_count)" = 0 ] || { echo '⑦ 대상 claude 실패에 알림이 감'; exit 1; }
 
 echo 'say handoff tests passed'
+
+# ── 전송 세대와 정체 진단 ────────────────────────────────────
+# 서버 시작 시각 이후의 마커만 현재 서버 소유다. 가짜 서버는 100초 전에 시작했다.
+export FAKE_SERVER_GEN="900:$(( $(date +%s) - 100 ))"
+q="$SAY_QUEUE_DIR/demo_0_1"
+rm -rf "$SAY_BUSY_DIR" "$q" "$q".*; mkdir -p "$SAY_BUSY_DIR"; : > "$FAKE_TMUX_LOG"
+
+# ⑧ 서버 재시작 전(4시간 전)의 세대 없는 start 마커는 격리하고 바로 보낸다.
+printf '%s\n' start > "$SAY_BUSY_DIR/_7__80"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__80"
+FAKE_TMUX_STATE='$7:%80' "$repo_dir/bin/say" demo:0.1 'old server start marker' 2>/dev/null
+grep -q 'old server start marker' "$FAKE_TMUX_LOG" || { echo '⑧ 이전 서버 start 마커가 전송을 막음'; exit 1; }
+ls "$SAY_BUSY_DIR"/stale/_7__80.*.server >/dev/null 2>&1 || { echo '⑧ 이전 서버 마커가 격리되지 않음'; exit 1; }
+
+# ⑨ 다른 서버 세대가 기록된 hook 마커도 격리한다(서버 ID 재사용).
+printf 'hook 1:1 4242\n' > "$SAY_BUSY_DIR/_7__81"
+FAKE_TMUX_STATE='$7:%81' "$repo_dir/bin/say" demo:0.1 'reused server id marker' 2>/dev/null
+grep -q 'reused server id marker' "$FAKE_TMUX_LOG" || { echo '⑨ 다른 서버 세대 hook이 전송을 막음'; exit 1; }
+
+# ⑩ 현재 세대의 hook은 오래돼도 스피너 없이 busy다(실행 중인 턴). 큐에 남고 키 전송이 없다.
+printf 'hook %s 4242\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__82"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__82"
+mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+FAKE_TMUX_STATE='$7:%82' SAY_MESSAGE_ID=00000000000000c1 "$repo_dir/bin/say" demo:0.1 'running turn message' 2>/dev/null
+if grep -q 'running turn message' "$FAKE_TMUX_LOG"; then echo '⑩ 실행 중인 턴에 끼어듦'; exit 1; fi
+FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --drain-one demo:0.1
+test -f "$SAY_BUSY_DIR/_7__82" || { echo '⑩ 실행 중인 턴의 hook이 경과 시간으로 풀림'; exit 1; }
+# 정체 진단: 건수, watcher가 남긴 원인과 경과, 가장 오래된 요청 ID와 적재 시각
+printf 'hook %s\n' "$(( $(date +%s) - 125 ))" > "$q.wait"
+status="$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1)"
+[[ "$status" =~ ^대기\ 1건.*원인\ hook\ 12[5-9]초째.*가장\ 오래된\ 00000000000000c1\ [0-9-]+\ [0-9:]+\ 적재 ]] \
+    || { echo "⑩ 정체 진단 불충분: $status"; exit 1; }
+rm -f "$q.wait"; rm -rf "$q.lock"
+status="$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1)"
+[[ "$status" == *'watcher 없음(say --drain demo:0.1)'* ]] || { echo "⑩ watcher 없는 큐를 드러내지 않음: $status"; exit 1; }
+[ "$(FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --status demo:0.1 | wc -l)" = 1 ] || { echo '⑩ status 출력이 한 줄이 아님'; exit 1; }
+test -f "$SAY_BUSY_DIR/_7__82" && test -s "$q" || { echo '⑩ --status가 상태를 바꿈'; exit 1; }
+
+# ⑪ 파인 교체(pane_pid 변경) 뒤 남은 이전 파인의 hook은 격리하고 큐를 흘린다. 수신 역할을 다시 대조한다.
+printf 'hook %s 1111\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__82"
+FAKE_TMUX_STATE='$7:%82' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'running turn message' "$FAKE_TMUX_LOG" || { echo '⑪ 교체 전 파인 마커가 큐를 막음'; exit 1; }
+ls "$SAY_BUSY_DIR"/stale/_7__82.*.pane >/dev/null 2>&1 || { echo '⑪ 교체 전 파인 마커가 격리되지 않음'; exit 1; }
+test ! -s "$q" || { echo '⑪ 큐가 남음'; exit 1; }
+
+# ⑫ 현재 세대의 start는 기동이 끝나기 전엔 오래돼도 막고, ready면 유예 뒤 풀린다.
+printf 'start %s 4242\n' "$FAKE_SERVER_GEN" > "$SAY_BUSY_DIR/_7__83"; touch -d '2 minutes ago' "$SAY_BUSY_DIR/_7__83"
+ql 'start gate message' > "$q"
+FAKE_START_STATE=starting FAKE_TMUX_STATE='$7:%83' "$repo_dir/bin/say" --drain-one demo:0.1
+if grep -q 'start gate message' "$FAKE_TMUX_LOG"; then echo '⑫ 기동 중 파인 셸에 입력함'; exit 1; fi
+FAKE_START_STATE=ready FAKE_TMUX_STATE='$7:%83' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'start gate message' "$FAKE_TMUX_LOG" || { echo '⑫ ready 파인의 start가 풀리지 않음'; exit 1; }
+
+# ⑬ say가 남기는 busy 마커에는 서버와 파인 세대가 있다.
+rm -f "$SAY_BUSY_DIR/_7__84"
+FAKE_TMUX_STATE='$7:%84' "$repo_dir/bin/say" demo:0.1 'generation stamped' 2>/dev/null
+[ "$(cat "$SAY_BUSY_DIR/_7__84")" = "say $FAKE_SERVER_GEN 4242" ] || { echo "⑬ 마커 세대 없음: $(cat "$SAY_BUSY_DIR/_7__84")"; exit 1; }
+
+# ⑭ 격리한 마커가 현재 스피너를 가리지 않는다. 마커가 없어도 스피너가 돌거나 관리 파인이 기동 중이면 보내지 않는다.
+rm -f "$q"; : > "$FAKE_TMUX_LOG"
+printf '%s\n' start > "$SAY_BUSY_DIR/_7__85"; touch -d '4 hours ago' "$SAY_BUSY_DIR/_7__85"
+ql 'spinner after stale marker' > "$q"
+FAKE_CAPTURE_SCREEN='(231s working)' FAKE_TMUX_STATE='$7:%85' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_CAPTURE_SCREEN='(231s working)' FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_START_STATE=starting FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+FAKE_START_STATE=failed FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+if grep -q 'spinner after stale marker' "$FAKE_TMUX_LOG"; then echo '⑭ 진행 중이거나 기동 중인 파인에 보냄'; exit 1; fi
+test -s "$q" || { echo '⑭ 큐가 사라짐'; exit 1; }
+FAKE_TMUX_STATE='$7:%86' "$repo_dir/bin/say" --drain-one demo:0.1
+grep -q 'spinner after stale marker' "$FAKE_TMUX_LOG" || { echo '⑭ 유휴 파인에 보내지 않음'; exit 1; }
+
+# ⑮ 본문과 Enter 사이에 파인이 교체되면 Enter를 새 셸에 보내지 않고 요청을 큐에 남긴다.
+rm -f "$q" "$SAY_BUSY_DIR/_7__87"; : > "$FAKE_TMUX_LOG"
+export FAKE_PANE_PID_FILE="$test_dir/pane-pid"; printf '4242\n' > "$FAKE_PANE_PID_FILE"
+mkdir "$q.lock"; printf '%s %s\n' "$$" "$(awk '{print $22}' "/proc/$$/stat")" > "$q.lock/owner"
+FAKE_RESPAWN_ON_LITERAL=5555 FAKE_TMUX_STATE='$7:%87' SAY_MESSAGE_ID=00000000000000d1 \
+    "$repo_dir/bin/say" demo:0.1 'respawned before enter' 2>/dev/null
+if grep -q 'Enter' "$FAKE_TMUX_LOG"; then echo '⑮ 교체된 파인에 Enter를 보냄'; exit 1; fi
+grep -q '^00000000000000d1' "$q" || { echo '⑮ 요청이 큐에 남지 않음'; exit 1; }
+rm -rf "$q.lock" "$q"; unset FAKE_PANE_PID_FILE
+
+# ⑯ 원장에는 본문 없이 Task, Result가 남는다.
+rm -f "$SAY_BUSY_DIR/_7__88" "$SAY_BUSY_DIR/events.jsonl"
+FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, bad, fix; F2: b.py' 2>/dev/null
+rm -f "$SAY_BUSY_DIR/_7__88"
+FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, still bad' 2>/dev/null
+grep -q '"task": "T9", "result": "changes-requested"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑯ 원장 필드: $(cat "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
+if grep -qE 'a\.py|b\.py|still bad' "$SAY_BUSY_DIR/events.jsonl"; then echo '⑯ 원장에 본문이 남음'; exit 1; fi
+
+# ⑰ 짧은 메시지도 submitted를 남기고, 즉시 전송 실패도 failed를 남긴다.
+rm -f "$SAY_BUSY_DIR/_7__89"
+SAY_MESSAGE_ID=00000000000000e1 FAKE_TMUX_STATE='$7:%89' "$repo_dir/bin/say" demo:0.1 'ok' 2>/dev/null
+grep -q '"id": "00000000000000e1", "event": "submitted"' "$SAY_BUSY_DIR/events.jsonl" || { echo '⑰ 짧은 메시지 submitted 없음'; exit 1; }
+if FAKE_CAPTURE_SCREEN='> direct failure body' SAY_NOWAIT=1 SAY_MESSAGE_ID=00000000000000e2 FAKE_TMUX_STATE='$7:%90' \
+    "$repo_dir/bin/say" demo:0.1 'direct failure body' 2>/dev/null; then echo '⑰ 잔류가 성공'; exit 1; fi
+grep -q '"id": "00000000000000e2", "event": "failed".*"reason": "input_left"' "$SAY_BUSY_DIR/events.jsonl" || { echo '⑰ 즉시 전송 실패 failed 없음'; exit 1; }
+
+unset FAKE_SERVER_GEN
+
+echo 'say generation tests passed'

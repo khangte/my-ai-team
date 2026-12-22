@@ -1,7 +1,7 @@
 #!/bin/bash
-# install/wsl.sh·install/mac.sh·install/docker.sh가 공유하는 인자 파싱과 팀 구성 판독.
+# install/wsl.sh, install/mac.sh, install/docker.sh가 공유하는 인자 파싱과 팀 구성 판독.
 # setup-team.sh도 team/members.conf 파서(load_team_members) 때문에 이 파일을 source한다.
-# bash 3.2(macOS 기본)에서도 동작해야 하므로 연관 배열·mapfile을 쓰지 않는다.
+# bash 3.2(macOS 기본)에서도 동작해야 하므로 연관 배열, mapfile을 쓰지 않는다.
 
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
@@ -34,7 +34,7 @@ setup_parse_args() {
     done
 }
 
-# team/members.conf 파서. setup-team.sh·테스트도 이 파일을 source해 쓴다.
+# team/members.conf 파서. setup-team.sh, 테스트도 이 파일을 source해 쓴다.
 team_members_file() {
     # 프로젝트 members.conf가 있으면 그것을, 없으면 저장소 기본값 경로를 출력한다.
     local repo_dir="$1" project_dir="$2"
@@ -47,7 +47,7 @@ team_members_file() {
 
 load_team_members() {
     # members.conf를 읽어 SESSION과 멤버 배열을 채운다. 형식 오류면 경고 후 2를 반환한다.
-    local file="$1" line role model effort agent n=0
+    local file="$1" line model effort agent n=0 extra
     [ -f "$file" ] || { echo "❌ 팀 구성 파일이 없습니다: $file" >&2; return 2; }
     SESSION=""
     MEMBER_NAMES=()
@@ -64,9 +64,9 @@ load_team_members() {
             ''|'#'*) continue ;;
             SESSION=*) SESSION="${line#SESSION=}"; continue ;;
         esac
-        IFS='|' read -r role model effort <<< "$line"
-        if [ "${line//[^|]/}" != "||" ] || [ -z "$role" ]; then
-            echo "❌ MEMBERS 형식 오류: '$line' (필수 형식 role|model|effort, $file:$n 확인)" >&2
+        IFS='|' read -r model effort extra <<< "$line"
+        if [ "${line//[^|]/}" != "|" ] || [ -z "$model" ]; then
+            echo "❌ MEMBERS 형식 오류: '$line' (필수 형식 model|effort. 옛 role|model|effort 형식은 역할 칸을 지운다, $file:$n 확인)" >&2
             return 2
         fi
         # shortcut: 접두사 두 개만 인식, 새 모델 계열이 나오면 여기에 추가한다.
@@ -79,42 +79,34 @@ load_team_members() {
             ""|low|medium|high|xhigh|max) ;;   # 빈 값은 CLI 기본 effort
             *) echo "❌ MEMBERS effort 오류: '$effort' (low/medium/high/xhigh/max 중 하나 또는 빈 값: $file:$n)" >&2; return 2 ;;
         esac
-        MEMBER_NAMES+=("$role")
+        MEMBER_NAMES+=("$([ "${#MEMBER_NAMES[@]}" -eq 0 ] && echo claude || echo codex)")
         MEMBER_AGENTS+=("$agent")
         SPEC_MEMBER_MODELS+=("$model")
         SPEC_MEMBER_REASONING_EFFORTS+=("$effort")
     done < "$file"
+    # 첫 줄 claude-*(0번 파인), 둘째 줄 gpt-*(1번 파인) 두 줄만 둔다. 나머지 역할은 각 파인의 자식이 맡는다.
+    if [ "${MEMBER_AGENTS[*]}" != "claude codex" ]; then
+        echo "❌ 멤버 줄은 'claude-*|effort'(0번 파인), 'gpt-*|effort'(1번 파인) 두 줄만 이 순서로 둔다 ($file)" >&2
+        return 2
+    fi
 }
 
 setup_load_team() {
-    # team/members.conf(프로젝트 파일 우선)를 읽어 NEED_CLAUDE·NEED_CODEX를 정한다. SCRIPT_DIR이 필요하다.
-    local project_path="${PROJECT_ARG:-${PROJECT_DIR:-$(pwd)}}" a
+    # team/members.conf(프로젝트 파일 우선)를 읽어 MEMBER_AGENTS를 채운다. SCRIPT_DIR이 필요하다.
+    local project_path="${PROJECT_ARG:-${PROJECT_DIR:-$(pwd)}}"
     PROJECT_DIR="$(cd "$project_path" 2>/dev/null && pwd -P)" \
         || { echo "프로젝트 경로를 찾을 수 없습니다: $project_path" >&2; exit 2; }
 
     local members_file
     members_file="$(team_members_file "$SCRIPT_DIR" "$PROJECT_DIR")" || exit 2
     load_team_members "$members_file" || exit 2
-
-    NEED_CLAUDE=false
-    NEED_CODEX=false
-    [ "${#MEMBER_AGENTS[@]}" -gt 0 ] || { echo "팀 구성이 없습니다. $members_file에 멤버 줄을 추가하세요." >&2; exit 2; }
-    for a in "${MEMBER_AGENTS[@]}"; do
-        case "$a" in
-            claude) NEED_CLAUDE=true ;;
-            codex)  NEED_CODEX=true ;;
-            *) echo "지원하지 않는 에이전트: '$a' ($members_file 확인)" >&2; exit 2 ;;
-        esac
-    done
 }
 
 setup_plan() {
-    # 단계 수(TOTAL)를 계산하고 선택된 공급자를 출력한다. 기본 단계 수를 인자로 받는다.
-    TOTAL="$1"
-    [ "$NEED_CLAUDE" = true ] && TOTAL=$((TOTAL + 2))
-    [ "$NEED_CODEX" = true ] && TOTAL=$((TOTAL + 1))
+    # 단계 수(TOTAL)를 계산하고 설치 대상 공급자(claude, codex)를 출력한다. 기본 단계 수를 인자로 받는다.
+    TOTAL=$(( $1 + 3 ))
     STEP=0
-    echo "설치 대상 공급자: $([ "$NEED_CLAUDE" = true ] && printf 'claude ')$([ "$NEED_CODEX" = true ] && printf 'codex')"
+    echo "설치 대상 공급자: claude codex"
 }
 
 step() {
@@ -123,32 +115,28 @@ step() {
 }
 
 setup_install_agent_clis() {
-    # claude/rtk/codex CLI를 선택된 공급자에 맞게 설치한다. (node·npm이 준비된 뒤 호출)
-    if [ "$NEED_CLAUDE" = true ]; then
-        step "claude CLI 확인..."
-        command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
-        echo "  ✅ claude $(claude --version 2>/dev/null | head -1)"
+    # claude, rtk, codex CLI를 설치한다. (node, npm이 준비된 뒤 호출)
+    step "claude CLI 확인..."
+    command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
+    echo "  ✅ claude $(claude --version 2>/dev/null | head -1)"
 
-        step "rtk 확인..."
-        # Dockerfile과 같은 버전으로 고정한다.
-        command -v rtk &>/dev/null || curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | RTK_VERSION="${RTK_VERSION:-v0.43.0}" sh
-        if command -v rtk &>/dev/null; then
-            echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
-        else
-            echo "  ⚠️ rtk 설치 확인 실패 — PATH를 확인하세요" >&2
-        fi
+    step "rtk 확인..."
+    # Dockerfile과 같은 버전으로 고정한다.
+    command -v rtk &>/dev/null || curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | RTK_VERSION="${RTK_VERSION:-v0.43.0}" sh
+    if command -v rtk &>/dev/null; then
+        echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
+    else
+        echo "  ⚠️ rtk 설치 확인 실패 — PATH를 확인하세요" >&2
     fi
 
-    if [ "$NEED_CODEX" = true ]; then
-        step "codex CLI 확인..."
-        command -v codex &>/dev/null || npm install -g @openai/codex
-        echo "  ✅ codex $(codex --version 2>/dev/null | head -1)"
-    fi
+    step "codex CLI 확인..."
+    command -v codex &>/dev/null || npm install -g @openai/codex
+    echo "  ✅ codex $(codex --version 2>/dev/null | head -1)"
 }
 
 setup_prepare_linux_path() {
-    # WSL 비로그인 셸용 PATH 정리: Windows 상호운용 경로(/mnt/*)를 빼 Windows용 node·npm·CLI를 고르지 않게 하고,
-    # 기존 NVM·~/.local 도구를 앞에 둔다. 로그인 셸(bash -l)에 기대지 않는다.
+    # WSL 비로그인 셸용 PATH 정리: Windows 상호운용 경로(/mnt/*)를 빼 Windows용 node, npm, CLI를 고르지 않게 하고,
+    # 기존 NVM, ~/.local 도구를 앞에 둔다. 로그인 셸(bash -l)에 기대지 않는다.
     local nvm_bin kept
     nvm_bin="$(latest_nvm_bin)"
     kept="$(awk -v RS=: '{gsub(/\n/, "")} NF && $0 !~ /^\/mnt\//{printf "%s%s", sep, $0; sep=":"}' <<< "$PATH")"

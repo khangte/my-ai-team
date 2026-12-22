@@ -1,5 +1,5 @@
 #!/bin/bash
-# log-hook: stdout을 비우고, 시크릿·.env·편집 본문을 로그에 남기지 않으며, 권한 600으로 쓰는지 검증한다.
+# log-hook: stdout을 비우고, 시크릿, .env, 편집 본문을 로그에 남기지 않으며, 권한 600으로 쓰는지 검증한다.
 set -euo pipefail
 
 repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
