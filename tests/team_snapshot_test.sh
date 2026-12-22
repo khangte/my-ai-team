@@ -218,20 +218,22 @@ bare '' T10 review > /dev/null || fail '⑯ 팀 파인 밖의 검사 없는 기�
 printf 'v1\n' > a.txt; git add a.txt
 as claude start --task T11 --kind small > /dev/null
 rec codex T11 review > /dev/null
-python3 -I -B - "$repo_dir/lib/team-snapshot.py" "$(as claude id a.txt)" "$$" <<'PY' &
-import importlib.util, sys, time
+python3 -I -B - "$repo_dir/lib/team-snapshot.py" "$(as claude id a.txt)" "$$" "$t/writing" <<'PY' &
+import importlib.util, pathlib, sys, time
 spec = importlib.util.spec_from_file_location("snap", sys.argv[1]); snap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(snap)
 snap.pane_context = lambda: ("codex", True, int(sys.argv[3]))
 original = snap.append_record
 def slow(*a):
+    pathlib.Path(sys.argv[4]).touch()
     time.sleep(1.5)
     return original(*a)
 snap.append_record = slow
 sys.exit(snap.main(["record", "--task", "T11", "--stage", "review", "--status", "fail", "--expect", sys.argv[2], "a.txt"]))
 PY
 writer=$!
-sleep 0.5
+for _ in $(seq 100); do [ -e "$t/writing" ] && break; sleep 0.1; done
+[ -e "$t/writing" ] || fail '⑰ 기록이 시작되지 않음'
 expect_fail as claude verify --task T11 --staged --stage review
 grep -q '판정이 pass가 아님' "$t/out" || fail "⑰ 기록 중 verify가 이전 통과를 유효로 봄: $(cat "$t/out")"
 wait "$writer" || fail '⑰ 동시 반려 기록 실패'

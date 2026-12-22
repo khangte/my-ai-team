@@ -54,6 +54,13 @@ expect_setup_stops() {
     [ ! -e "$STUB_MARK" ] || { echo "FAIL: 검증 전에 공급자 CLI에 도달: $1"; failed=1; }
 }
 
+# 기본 구성의 세션, 파인 이름, 공급자와 프로젝트 members.conf 우선.
+actual="$(bash -c 'source "$1/lib/setup-common.sh" && load_team_members "$1/team/members.conf" && echo "$SESSION;${MEMBER_NAMES[*]};${MEMBER_AGENTS[*]}"' _ "$repo_dir")"
+[ "$actual" = "team1;claude codex;claude codex" ] || { echo "FAIL: 기본 구성 해석: $actual"; failed=1; }
+mkdir -p "$test_dir/proj/team"; : > "$test_dir/proj/team/members.conf"
+[ "$(bash -c 'source "$1/lib/setup-common.sh" && team_members_file "$1" "$2"' _ "$repo_dir" "$test_dir/proj")" = "$test_dir/proj/team/members.conf" ] \
+    || { echo "FAIL: 프로젝트 members.conf 우선 실패"; failed=1; }
+
 expect "claude-sonnet-5-5|high" "claude/claude-sonnet-5-5/high"
 expect_rejected "gpt-6.1-sol|medium"             # claude는 Claude 고정
 expect "claude-sonnet-5-5|" "claude/claude-sonnet-5-5/"   # effort 빈 값 허용
@@ -76,6 +83,9 @@ expect_setup_stops members.conf 'SESSION=s' '두 줄만'
 expect_setup_stops members.conf "SESSION=s"$'\n'"$team_lead" '두 줄만'
 expect_setup_stops members.conf "SESSION=s"$'\n'"$team_lead"$'\n'"$team_lead" '두 줄만'
 expect_setup_stops members.conf "SESSION=s"$'\n'"MODE=team"$'\n'"$team_lead"$'\n'"$reviewer" 'MEMBERS 형식 오류'   # 옛 MODE 키는 받지 않는다
+
+expect_setup_stops members.conf "SESSION=s"$'\n'"$reviewer"$'\n'"$team_lead" 'claude'                       # 순서 바뀜
+expect_setup_stops members.conf "SESSION=s"$'\n'"$team_lead"$'\n'"$reviewer"$'\n'"$team_lead" '두 줄만'   # 세 번째 줄
 
 # 대조군: 유효한 설정은 검증을 지나 공급자 단계에서 대역에 막혀야 한다(PATH 재구성 뒤에도 대역이 해석됨을 확인).
 rm -rf "$test_dir/project" "$STUB_MARK"; mkdir -p "$test_dir/project/team"

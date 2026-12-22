@@ -540,7 +540,7 @@ FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes
 rm -f "$SAY_BUSY_DIR/_7__88"
 FAKE_TMUX_STATE='$7:%88' "$repo_dir/bin/say" demo:0.1 'Task: T9. Result: changes-requested. Items: F1: a.py, still bad' 2>/dev/null
 grep -q '"task": "T9", "result": "changes-requested"' "$SAY_BUSY_DIR/events.jsonl" || { echo "⑯ 원장 필드: $(cat "$SAY_BUSY_DIR/events.jsonl")"; exit 1; }
-if grep -q 'bad' "$SAY_BUSY_DIR/events.jsonl"; then echo '⑯ 원장에 본문이 남음'; exit 1; fi
+if grep -qE 'a\.py|b\.py|still bad' "$SAY_BUSY_DIR/events.jsonl"; then echo '⑯ 원장에 본문이 남음'; exit 1; fi
 
 # ⑰ 짧은 메시지도 submitted를 남기고, 즉시 전송 실패도 failed를 남긴다.
 rm -f "$SAY_BUSY_DIR/_7__89"
