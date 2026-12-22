@@ -189,7 +189,7 @@ def run(role, argv):
     slow("write_meta"); slow("append_record")
     sys.exit(snap.main(argv))
 def together(calls):
-    jobs = [multiprocessing.Process(target=run, args=c) for c in calls]
+    jobs = [multiprocessing.get_context("fork").Process(target=run, args=c) for c in calls]  # 3.14 기본값 forkserver는 stdin 스크립트의 함수를 넘기지 못한다
     [j.start() for j in jobs]; [j.join(30) for j in jobs]
     assert [j.exitcode for j in jobs] == [0] * len(jobs), [j.exitcode for j in jobs]
 together([("claude", ["start", "--task", "C1", "--kind", k]) for k in ("planned", "ui", "doc")])
