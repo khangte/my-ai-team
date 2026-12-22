@@ -144,6 +144,7 @@ def ledger(task):
 
 # 작업 유형별 필수 단계.
 KINDS = {
+    "trivial": ["tests"],
     "investigation": [], "small": ["review"], "planned": ["criteria", "review"],
     "ui": ["ui-review", "review"], "ui-planned": ["criteria", "ui-review", "review"], "doc": ["doc-review"],
 }
@@ -479,7 +480,11 @@ def record(args, paths, actor, team, generation):
                     checks.append(dict(c, reused=r.get("actor", "-")))
     failed = [c["command"] for c in checks if c["exit"] != 0]
     # 팀 코드 승인은 실제로 돌린 검사 결과가 있어야 한다. 화면 검수는 증거 경로가 있어야 한다.
-    if rules and args.status == "pass" and args.stage in ("review", "doc-review") and not checks:
+    trivial_tests = args.stage == "tests" and meta and "trivial" in meta["kinds"]
+    if rules and trivial_tests and actor != "claude":
+        print("trivial 검사는 claude 파인만 기록한다", file=sys.stderr)
+        return 1
+    if rules and args.status == "pass" and not checks and (args.stage in ("review", "doc-review") or trivial_tests):
         print(f"{args.stage} 통과에는 실행한 검사 결과(--check \"명령=종료코드\")가 하나 이상 필요하다", file=sys.stderr)
         return 1
     if rules and args.status == "pass" and args.stage == "ui-review":
@@ -614,6 +619,9 @@ def check(args, team):
         reasons = staleness(rec, tree, parent)
         if rec["status"] != "pass":
             reasons.insert(0, "판정이 pass가 아님")
+        if rules and stage == "tests" and meta and "trivial" in meta["kinds"]:
+            if rec.get("actor") != "claude" or not rec.get("checks"):
+                reasons.append("trivial에는 claude의 검사 결과가 필요함")
         if rules and stage in AUTHORITY and rec.get("actor", "-") not in AUTHORITY[stage]:
             reasons.insert(0, f"판정자 {rec.get('actor', '-')}에게 권한 없음")
         early = [s for s in predecessors(stage, meta["required"] if started(meta) else [])

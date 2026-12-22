@@ -49,11 +49,11 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 
 | 파인 | 역할 | 모델 | 담당 |
 | --- | --- | --- | --- |
-| 0 | claude | claude-sonnet-5-6 (Claude) | 사용자 대화, 작업 배분, 작은 단일 파일 수정, 결과 통합, git 커밋 |
+| 0 | claude | claude-sonnet-5-6 (Claude) | 사용자 대화, 작업 배분, 영향이 제한적인 저위험 수정, 결과 통합, git 커밋 |
 | 1 | codex | gpt-6.2-sol (Codex) | 코드 리뷰, Design QA, 승인 기록, UI 명세 작성과 커밋, 리뷰의 작은 지적 수정과 커밋 |
 
 - 작업 흐름: 0번 파인(Claude)이 직접 수정하거나 자식에게 배분 → 테스트 → codex 검증 → claude 커밋 (리뷰에서 남은 작은 지적은 codex가 고쳐 직접 커밋)
-- UI 작업 흐름: 1번 파인(Codex)의 `ui-designer` 명세와 커밋 → `frontend` 구현 → `web-qa` 화면 증거 → 1번 파인(Codex)이 `design-qa`로 화면 검수 후 코드 리뷰
+- UI 작업 흐름: 1번 파인(Codex)의 `ui-designer` 명세와 커밋 → `frontend` 구현 → `web-qa` 화면 증거 → 1번 파인(Codex)이 `design-qa`로 화면 검수 후 코드 리뷰. 기존 화면 한 파일의 국소적인 저위험 문구나 스타일 수정은 `claude`가 직접 고치고 화면 확인 후 코드 리뷰를 받습니다. 의미가 그대로인 오탈자만 고치면 `trivial`로 검사 결과를 기록하고 리뷰를 생략합니다.
 - 직접 수정 조건, 반려와 보류 규칙: [두 파인 팀](docs/guides/team.md)
 - 두 파인 모두 프로젝트 루트에서 실행하며, `.team/`에는 실행 상태(런타임 파일, Codex 격리 홈)만 둔다
 

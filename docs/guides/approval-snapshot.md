@@ -39,16 +39,19 @@ snapshot record --task T-12 --stage review --expect sha256:... \
 | 유형 | 필수 단계 |
 | --- | --- |
 | `investigation` | 없음 |
+| `trivial` | `tests` |
 | `small` | `review` |
 | `planned` | `criteria`, `review` |
 | `ui` | `ui-review`, `review` |
 | `ui-planned` | `criteria`, `ui-review`, `review` |
 | `doc` | `doc-review` |
 
+- 0번 파인은 시작 전에 변경 전체가 의미와 동작을 보존하는 저위험 오탈자, 주석, 포맷, 해석 여지 없는 문서 수정인지 판단한다. 이때만 `trivial`을 쓴다. UI 오탈자는 [직접 구현 조건](team.md)과 화면 확인도 적용한다. 도구는 변경의 의미를 자동 판별하지 않는다.
+- `trivial`은 0번 파인이 변경본에 대해 실행한 검사를 `record --stage tests --check "명령=0"`로 기록하고 커밋 전후 `verify`에 `--stage tests`를 지정한다. 작업 범위가 커지면 같은 ID에 유형을 추가해 기존 단계와 추가 단계를 모두 검증한다.
 - verify는 고정된 필수 단계를 호출자가 빼도 함께 대조하고, 지정 누락(`필수 단계 지정 누락`) 자체를 실패로 보고한다.
 - 필수 단계는 `criteria`, `ui-review`, `review` 순서로 통과한다. 앞 단계가 같은 변경본으로 통과하기 전의 뒤 단계 통과는 기록하지 않는다. 유형을 나중에 늘려 앞 단계가 뒤에 기록됐으면 verify가 `통과보다 먼저 기록됨`으로 실패하고, 뒤 단계를 다시 기록해야 한다(이 재기록은 중복으로 버리지 않는다).
 - `snapshot hold --task T-12 --reason <원인> [--stage <단계>] [--resume <재개 지점>]`은 작업을 보류한다. 보류 중에는 verify가 실패한다. `snapshot release --task T-12 --reason <결정>`은 사용자 결정 뒤에만 쓴다. `status`가 유형, 필수 단계, 보류 사유와 재개 지점, 대조에서 뺀 늦은 판정 수를 보여 준다.
-- 팀 파인(`@role`이 있는 파인)에서 실행했거나 작업 기록에 `team` 표시가 있으면 추가 규칙을 적용한다. 팀 파인이 건드린 작업은 표시가 붙고 내려가지 않는다. 팀 파인 밖에서 처음 만든 작업은 이 규칙 없이 기록한다. `start` 없이는 기록과 verify가 실패한다. `start` 전의 `hold`는 작업 유형 기록이 아니다. `start`와 `release`는 claude 파인만, `hold`는 0번 파인(Claude)과 codex 파인만 한다. `review`, `ui-review`, `doc-review`는 codex 파인만, `criteria`는 claude 파인(설계 자식의 대조 결과)만 기록할 수 있다. 권한은 실행 파인의 `@role`로 정한다. 작업 전체에서 반려된 변경본이 셋이 되면(수정 왕복 두 번 뒤 다시 반려) 자동으로 보류한다.
+- 팀 파인(`@role`이 있는 파인)에서 실행했거나 작업 기록에 `team` 표시가 있으면 추가 규칙을 적용한다. 팀 파인이 건드린 작업은 표시가 붙고 내려가지 않는다. 팀 파인 밖에서 처음 만든 작업은 이 규칙 없이 기록한다. `start` 없이는 기록과 verify가 실패한다. `start` 전의 `hold`는 작업 유형 기록이 아니다. `start`와 `release`는 claude 파인만, `hold`는 0번 파인(Claude)과 codex 파인만 한다. `review`, `ui-review`, `doc-review`는 codex 파인만, `criteria`는 claude 파인(직접 대조하거나 설계 자식의 대조 결과 사용)만 기록할 수 있다. 권한은 실행 파인의 `@role`로 정한다. 작업 전체에서 반려된 변경본이 셋이 되면(수정 왕복 두 번 뒤 다시 반려) 자동으로 보류한다.
 
 ## 커밋 대조
 

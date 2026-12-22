@@ -39,6 +39,17 @@ git add a.txt
 expect_fail as claude verify --task T1 --staged --stage review
 grep -q '작업 유형 기록 없음' "$t/out" || fail "① 사유: $(cat "$t/out")"
 
+# trivial도 검사를 기록하고, 기존 리뷰 의무는 유지한다.
+as claude start --task typo --kind trivial > /dev/null
+expect_fail bare claude typo tests
+expect_fail rec codex typo tests
+rec claude typo tests > /dev/null
+as claude verify --task typo --staged --stage tests > /dev/null
+as claude start --task typo --kind small > /dev/null
+as claude start --task typo --kind trivial > /dev/null
+expect_fail as claude verify --task typo --staged --stage tests
+grep -q '필수 단계 지정 누락 review' "$t/out" || fail 'trivial로 기존 리뷰를 생략함'
+
 # ② planned 작업에 --stage review만 지정하면 criteria 누락으로 실패한다(기획서 회귀 사례).
 as claude start --task T1 --kind planned > /dev/null
 rec claude T1 criteria > /dev/null

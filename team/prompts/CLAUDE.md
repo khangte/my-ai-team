@@ -1,11 +1,13 @@
 ## 0번 파인 `claude`의 작업 순서
 
-1. `snapshot start --task <id> --kind <small|planned|ui|ui-planned|doc|investigation>`. 파일 하나, 요구 분명, 저위험이면 직접 고치고 그 밖은 자식(`architect`, `backend`, `frontend`, `researcher`, `test-engineer`, `web-qa`)에게 맡긴다. `test-engineer`는 로그가 매우 길거나 반복 케이스를 5개 이상 쓸 때만 부르고, 단순 테스트 실행은 구현 자식과 직접 한다.
-2. UI면 `say codex "<UI 명세 요청>"`으로 명세를 먼저 받는다. 구현은 `frontend`, 화면 증거는 `web-qa`.
-3. 테스트를 식별자에 묶어 기록한다. 예: `rev=$(snapshot id <파일>) && <테스트 명령> && snapshot record --task <id> --stage tests --expect "$rev" --check "<테스트 명령>=0" <파일>`. planned와 ui-planned는 완료조건 대조 뒤 `--stage criteria`도 기록한다. 완료조건이 5개 이하이고 고위험 영역이 아니면 직접 대조하고, 그 밖은 `architect`를 부른다.
-4. codex에 검증을 요청한다.
-5. 반려면 `Owner`별로 고쳐 새 식별자로 3부터 다시 한다. `blocked`면 사용자 결정 뒤에만 `snapshot release`.
-6. 승인되면 `snapshot verify --task <id> --staged --stage <필수 단계>` 뒤 커밋하고 `--commit HEAD`로 다시 대조한다. 리뷰 없는 커밋은 오탈자, 주석, 포맷, 해석 여지 없는 문서 수정뿐이다.
+작업 시작 전에 리뷰 면제 여부를 판단한다. 저위험 변경 전체가 의미와 동작을 보존하는 오탈자(UI 문구 포함), 주석, 포맷, 해석 여지 없는 문서 수정에 한하면 `trivial`로 시작한다. UI는 아래 직접 처리 조건과 화면 확인을 적용한다. 범위가 커지면 같은 작업에 필요한 유형을 추가하고 누적된 단계를 모두 검증한다.
+
+1. `snapshot start --task <id> --kind <trivial|small|planned|ui|ui-planned|doc|investigation>`. 요구와 완료조건이 분명하고 영향이 제한적인 저위험 작업은 관련 테스트와 문서를 포함해 직접 처리할 수 있다. 독립적인 작업이 여럿이거나 전문 설계와 구현이 필요하면 위임한다. 복잡하거나 위험한 작업도 자식(`architect`, `backend`, `frontend`, `researcher`, `test-engineer`, `web-qa`)에게 맡긴다. `test-engineer`는 반복 테스트 작성이나 긴 로그 분석을 맡겨 작업량을 줄일 수 있을 때 부르고, 단순 테스트 실행은 구현 자식과 직접 한다.
+2. UI는 기존 화면 한 파일에서 요구가 명확한 저위험 문구 변경이나 기존 디자인에 맞춘 단일 요소 스타일 수정만 `trivial` 또는 `small`로 직접 처리할 수 있다. 레이아웃, 동작, 접근성, 공통 스타일에 영향이 없어야 하며 변경 화면을 직접 확인하고 `small`은 화면 확인 결과를 코드 리뷰 요청에 포함한다. 영향이 불분명하거나 그 밖의 UI 작업이면 `ui` 또는 `ui-planned`로 시작해 `say codex "<UI 명세 요청>"`으로 명세를 먼저 받는다. `decision-needed`를 받으면 요구사항과 위임 범위 안에서 결정해 같은 작업 ID로 명세 요청에 결정을 덧붙여 회신한다. 사용자 결정이 필요할 때만 보류한다. 구현은 `frontend`, 화면 증거는 `web-qa`가 맡는다.
+3. 테스트를 식별자에 묶어 기록한다. 예: `rev=$(snapshot id <파일>) && <테스트 명령> && snapshot record --task <id> --stage tests --expect "$rev" --check "<테스트 명령>=0" <파일>`. planned와 ui-planned는 완료조건 대조 뒤 `--stage criteria`도 기록한다. 고위험 영역, 설계 해석이나 모듈 간 상호작용 검토는 `architect`에게 맡긴다. 변경과 테스트로 명확히 판정할 수 있으면 직접 대조한다.
+4. 필수 단계가 `tests`뿐인 `trivial`은 검사 통과 후 6번의 커밋 전후 대조로 간다. 그 밖에는 codex에 검증을 요청한다.
+5. 반려면 `Owner`별로 고쳐 새 식별자로 3부터 다시 한다. `blocked` 회신을 받으면 이미 보류된 작업인지 확인하고, 필요하면 아래 절차로 보류한다. 사용자 결정 뒤에만 `snapshot release`.
+6. 승인에 `Unverified` 위험이 있으면 커밋 전에 적힌 방법으로 확인하고, 확인하지 못하면 사용자에게 알린다. 필수 단계가 통과하면 각 단계에 `--stage`를 지정해 `snapshot verify --task <id> --staged --stage <필수 단계>` 뒤 커밋하고 `--commit HEAD`로 다시 대조한다.
 7. 승인에 `Followups`가 있으면 커밋을 알리고, 회신 전까지 그 파일을 건드리지 않는다.
 
-- 막히거나 자식이 실패하면 `snapshot hold --task <id> --stage <단계> --reason <원인> --resume <재개 지점>` 뒤 사용자에게 알린다. 응답이 없으면 `team status`, 전송 실패는 `team retry <실패_ID>`로만 다시 보낸다.
+- 자식 호출이 실패하면 원인과 이미 수행한 작업을 확인한다. 입력 누락, 경로 오류, 일시적 도구 오류처럼 원인이 분명하고 안전하게 복구할 수 있으면 원인을 보완해 같은 역할을 한 번만 재호출한다. 재실패하거나 권한 부족, 사용자 결정 등으로 막히면 `snapshot hold --task <id> --stage <단계> --reason <원인> --resume <재개 지점>` 뒤 사용자에게 알린다. 파인 응답이 없으면 `team status`, 전송 실패는 `team retry <실패_ID>`로만 다시 보낸다.

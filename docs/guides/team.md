@@ -1,6 +1,6 @@
 # 두 파인 팀
 
-0번 Claude Code `claude`가 작은 단일 파일 수정은 직접, 나머지 설계와 구현은 자식 에이전트로 처리하고 1번 Codex `codex`가 모든 코드 변경을 독립 검증하고 UI 명세와 리뷰의 작은 지적 수정만 직접 커밋하는 두 파인 구성이다. 이 브랜치의 유일한 구성이다.
+0번 Claude Code `claude`가 영향이 제한적인 저위험 수정은 직접, 나머지 설계와 구현은 자식 에이전트로 처리하고 1번 Codex `codex`가 동작 변경을 독립 검증하고 UI 명세와 리뷰의 작은 지적 수정만 직접 커밋하는 두 파인 구성이다. 이 브랜치의 유일한 구성이다.
 
 ## 켜기
 
@@ -35,9 +35,10 @@ gpt-6.2-sol|medium
 | codex | `design-qa` (Design QA, `gpt-6.3-astra`, 실제 화면과 명세 대조) | 부모의 Playwright MCP |
 | codex | 기존 `researcher` | 기존 정의 |
 
-- UI 명세 작성자는 1번 파인(Codex)의 자식 `ui-designer`([`.codex/agents/ui-designer.toml`](../../.codex/agents/ui-designer.toml))다. 0번 파인(Claude)이 `say codex "[claude] Task: <id>. Kind: ui-spec. Brief: <요청 파일>. Spec: <명세 경로>"`로 요청하면 1번 파인(Codex)이 자식으로 명세를 쓰고, 명세 경로만 직접 커밋(리뷰 없음)한 뒤 `Result: spec-committed`로 회신한다. 자식은 결과만 돌려주고 커밋, `say`, `snapshot` 기록은 부모가 한다.
+- UI 명세 작성자는 1번 파인(Codex)의 자식 `ui-designer`([`.codex/agents/ui-designer.toml`](../../.codex/agents/ui-designer.toml))다. 0번 파인(Claude)이 `say codex "[claude] Task: <id>. Kind: ui-spec. Brief: <요청 파일>. Spec: <명세 경로>"`로 요청하면 1번 파인(Codex)이 자식으로 명세를 쓰고, 명세 경로만 직접 커밋(리뷰 없음)한 뒤 `Result: spec-committed`로 회신한다. 판단이 필요한 디자인 결정은 커밋 전에 `Result: decision-needed`에 `Options`와 `Recommended`를 붙여 회신한다. 0번은 위임 범위 안에서 결정해 같은 작업 ID로 명세 요청에 결정을 덧붙인다. 사용자 결정이 필요할 때만 보류한다. 자식은 결과만 돌려주고 커밋, `say`, `snapshot` 기록은 부모가 한다.
 - `frontend`는 정의의 `model: sonnet`로 고정한다. 0번 파인(Claude)의 Agent 호출에 다른 `model` 인자가 있거나 `CLAUDE_CODE_SUBAGENT_MODEL`이 다른 모델이면 `child-guard`(`Agent|Task` PreToolUse)가 거부한다.
-- UI 작업 흐름: 1번 파인(Codex)의 `ui-designer`가 명세를 쓰고 커밋하면, 0번 파인(Claude)이 명세 경로를 `frontend`에 넘겨 구현하고, `web-qa`가 화면 증거를 모은다. 1번 파인(Codex)은 `design-qa`로 실제 화면을 명세와 대조해 `ui-review`를 기록한 뒤 코드 `review`를 한다. 구현 지적은 `frontend`, 명세 지적은 `ui-designer`가 고친다(0번 파인이 같은 형식으로 1번 파인에 재작성 요청). 명세나 프론트 자식이 실패하면 0번 파인(Claude)이나 다른 자식이 대신하지 않고 보류한다.
+- `ui`와 `ui-planned` 작업에서는 1번 파인(Codex)이 `ui-designer`가 쓴 명세를 커밋하면, 0번 파인(Claude)이 명세 경로를 `frontend`에 넘겨 구현하고, `web-qa`가 화면 증거를 모은다. 1번 파인(Codex)은 `design-qa`로 실제 화면을 명세와 대조해 `ui-review`를 기록한 뒤 코드 `review`를 한다. 구현 지적은 `frontend`, 명세 지적은 `ui-designer`가 고친다(0번 파인이 같은 형식으로 1번 파인에 재작성 요청).
+- `web-qa`는 Playwright MCP로 키보드 탐색과 포커스 이동, 콘솔 오류, 네트워크 요청 실패를 확인한다. 호출자가 지정한 로컬 또는 격리된 테스트 환경에서 제공된 테스트 계정과 가상 데이터를 쓸 수 있다. 운영 계정 로그인, 실제 결제, 운영 데이터 변경은 금지한다. 인증정보는 화면 증거와 보고서에서 제외한다.
 
 - 도구를 명시한 자식에는 부모의 MCP 도구(Playwright 포함)가 노출되지 않는다. 2026-12-21 격리 실행에서 `backend`, `architect`는 Playwright 도구 0개, `web-qa`는 25개를 받았다.
 - 두 파인 모두 `PreToolUse` 훅 [`bin/child-guard`](../../bin/child-guard)를 둔다. Claude Code와 Codex는 자식의 도구 호출에만 `agent_id`를 붙이므로, 자식의 `say`, `tmux`, `snapshot start/record/hold/release`, `git commit/push`만 거부한다. 래퍼(`env`, `rtk`, `timeout`)와 `sh -c`, `$(...)` 안쪽도 본다. 같은 실행에서 두 CLI 모두 자식의 `say`가 막히고 부모의 `say`는 통과했다.
@@ -57,16 +58,19 @@ gpt-6.2-sol|medium
 ## 작업 흐름
 
 1. 0번 파인(Claude)이 `snapshot start --task <id> --kind <유형> [--budget <토큰>]`으로 필수 단계를 고정한다. 유형과 필수 단계는 [승인 스냅샷](approval-snapshot.md#작업-유형과-보류)에 있다.
-2. 직접 구현했거나 구현 자식의 결과를 통합하고 `snapshot id <경로>`로 식별자를 만든다. 계획 작업은 완료조건 대조 결과를 0번 파인(Claude)이 `criteria`로 기록한다. 완료조건이 5개 이하이고 고위험 영역이 아니면 0번 파인이 직접 대조하고, 그 밖은 `architect`가 대조한다.
-3. 0번 파인(Claude)이 1번 파인(Codex)에 Task, Kind, Revision, Changed files, Plan, Evidence, Tests를 한 번 보낸다. 1번 파인(Codex)은 판정을 기록하고 한 번 회신한다. 정상 경로의 파인 간 전송은 두 건이다.
+2. 직접 구현했거나 구현 자식의 결과를 통합하고 `snapshot id <경로>`로 식별자를 만든다. 계획 작업은 완료조건 대조 결과를 0번 파인(Claude)이 `criteria`로 기록한다. 고위험 영역이나 설계 해석, 모듈 간 상호작용 검토가 필요하면 `architect`가 대조한다. 그 외에는 변경과 검사 결과로 0번이 직접 대조한다.
+3. 시작 전에 변경 전체가 `trivial`에 해당한다고 판단했으면 검사 결과를 `tests`로 기록한다. 필수 단계가 `tests`뿐이면 5번으로 간다. 그 밖에는 0번 파인(Claude)이 1번 파인(Codex)에 Task, Kind, Revision, Changed files, Plan, Evidence, Tests를 한 번 보낸다. 1번 파인(Codex)은 판정을 기록하고 한 번 회신한다. 정상 경로의 파인 간 전송은 두 건이다. 코드 근거가 있지만 발생 조건이 불확실한 위험은 `Unverified`에 근거와 확인 방법을 적고, 이 위험만으로 반려하지 않는다. 0번 파인(Claude)은 커밋 전에 적힌 방법으로 확인하고, 확인하지 못하면 사용자에게 알린다.
 4. 반려되면 지적을 모아 `Owner`(구현 자식, 직접 구현이면 claude)가 고치고 새 식별자로 다시 요청한다. 작업 전체에서 반려된 변경본이 셋이 되면 `snapshot`이 보류한다. 사용자 결정 뒤 `snapshot release`로 푼다.
 5. 커밋 전후 `snapshot verify --task <id> --staged|--commit HEAD --stage ...`. 필수 단계 지정 누락, 단계 순서 위반, 승인 뒤 변경, 판정자 권한 위반, 보류, 늦은 판정, 실패 판정은 모두 실패한다.
 
+- 자식 호출이 실패하면 호출한 파인이 원인과 이미 수행한 작업을 확인한다. 입력 누락, 경로 오류, 일시적 도구 오류처럼 원인이 분명하고 안전하게 복구할 수 있으면 원인을 보완해 같은 역할을 한 번만 재호출한다. 다시 실패하거나 복구가 어렵다면 1번 파인은 `blocked`로 0번에 알리고, 0번 파인은 `snapshot hold`로 원인과 재개 지점을 남긴 뒤 사용자에게 알린다. 명세 작성과 프론트 구현은 원래 담당이 맡는다.
 - 자식을 기다릴 때는 완료 이벤트를 쓴다. Claude 0번 파인(Claude)은 결과가 바로 필요한 자식을 포그라운드로 호출하고, 백그라운드 자식은 완료 알림(`SubagentStop`)을 기다린다. Codex 1번 파인(Codex)은 `wait_agent`를 쓴다. `sleep`이나 상태 반복 확인으로 기다리지 않는다. 2026-12-21 비교 실행에서 0번 파인(Claude)이 백그라운드 자식을 `sleep 45`로 기다렸고 자식은 11초에 끝났다.
 - 지적 작성자는 그 경로를 쓴 쪽이다. 자식 흐름이면 자식이고, 직접 구현 경로면 0번 파인(Claude)다. 회신에 `Owner: F1=backend, F2=frontend`(하나면 `Owner: backend`, 직접 구현이면 `Owner: F1=claude`)를 적는다.
 - 단순한 읽기(파일 한두 개, `grep`, `git status`, `snapshot`, `team usage`)와 해석 여지 없는 문서 수정은 0번 파인(Claude)이 직접 한다.
-- 직접 구현 경로: 고칠 파일이 하나이고, 요구와 완료조건이 분명하고, 테스트 명령을 알고, 위험이 낮고(UI, 보안, 인증, 권한, 비밀값, 데이터 삭제나 이전, 외부 공개 인터페이스가 아님), 원인이 불확실하지 않으면 0번 파인(Claude)이 직접 고친다. 유형은 `small`, `Owner: claude`이고 반려 수정도 0번 파인(Claude)이 한다. 같은 식별자로 `tests`를 기록하고 codex 리뷰는 생략하지 않는다. 조건이 깨지면 자식 흐름으로 바꾼다.
-- 사용자가 위임을 지시하면 따른다. 복잡하거나 불확실한 작업, UI, 보안 작업은 자식 흐름을 쓴다. 서로 의존하지 않고 쓰는 경로가 겹치지 않는 자식만 병렬로 부른다.
+- 직접 구현 경로: 요구와 완료조건이 분명하고 영향이 제한적이며 관련 테스트와 문서까지 함께 처리할 수 있고, 위험이 낮고(보안, 인증, 권한, 비밀값, 데이터 삭제나 이전, 외부 공개 인터페이스가 아님), 원인이 분명하면 0번 파인(Claude)이 직접 고친다. 일반적인 직접 수정 유형은 `small`, `Owner: claude`이고 반려 수정도 0번 파인(Claude)이 한다. 같은 식별자로 `tests`를 기록하고 codex 리뷰는 생략하지 않는다. 조건이 깨지면 자식 흐름으로 바꾼다.
+- UI의 직접 구현은 위 조건을 만족하는 기존 화면 한 파일의 문구 변경이나 기존 디자인에 맞춘 단일 요소 스타일 수정에 한한다. 레이아웃, 동작, 접근성, 공통 스타일에 영향이 없어야 한다. 0번 파인이 변경 화면을 직접 확인해 코드 리뷰 요청에 결과를 포함하고, 1번 파인이 `review`에서 함께 검토한다. 의미가 그대로인 오탈자만 고치는 `trivial`은 화면을 확인하고 검사 결과를 기록한 뒤 독립 리뷰를 생략한다. 영향이 불분명하면 처음부터 `ui` 또는 `ui-planned`로 시작한다.
+- 반복 테스트 작성이나 긴 로그 검토를 맡기는 편이 효율적이면 `test-engineer`를 부른다. 테스트 파일과 케이스별 입력, 기대값을 지정하면 기준 테스트와 실행 방법은 자식이 찾을 수 있다.
+- 사용자가 위임을 지시하면 따른다. 복잡하거나 불확실한 작업, 위 예외를 벗어나는 UI, 보안 작업은 자식 흐름을 쓴다. 서로 의존하지 않고 쓰는 경로가 겹치지 않는 자식만 병렬로 부른다.
 - 0번 파인(Claude)은 `snapshot id`, 테스트, `tests` 기록처럼 안전한 관련 단계를 `&&`로 묶어 실패하면 멈추게 하고, 이미 확인한 상태(방금 본 `git status`, 도구와 자식 목록)는 다시 조회하지 않는다. 승인 게이트는 그대로다.
 - 자식이 돌린 테스트는 0번 파인(Claude)이 같은 식별자로 `tests` 단계에 `--check "명령=종료코드"`로 남긴다. 1번 파인(Codex)은 `snapshot checks --task <id> <경로>`로 보고 `--reuse-checks`로 판정에 붙여 같은 명령을 다시 돌리지 않는다.
 - `team usage <id>`가 Task 시작부터 지금까지 Claude, Codex 사용량을 부모와 자식으로 나눠 보여 준다. `--budget`(1 이상)을 줬으면 80%에서 경고하고, 다 쓰면(100% 이상) `초과`를 출력하고 종료 코드 3을 낸다. 지금보다 뒤 시각의 기록은 세지 않는다. Claude는 `.team/_runtime/claude-sessions`에 기록된 세션(자식 포함)만, Codex는 `.team/codex/.codex-home/sessions`의 기록만 센다. 0번 파인(Claude)은 경고에서 범위를 사용자와 정하고, 초과면 새 자식 호출과 재검증을 멈추고 보류한다.
