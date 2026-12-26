@@ -352,6 +352,15 @@ assert s["env"]["PLAYWRIGHT_MCP_HEADLESS"] == "true" and s["env"]["PLAYWRIGHT_MC
 assert "enabledPlugins" not in s and "extraKnownMarketplaces" not in s, "플러그인은 local 범위가 맡는다"
 PY2
 
+# 0번 파인은 직접 tmux 전송을 막고, 팀이 쓰지 않는 Artifact 도구 정의를 컨텍스트에서 뺀다.
+printf '%s\n' "$screen_ready" > "$screen_file"
+start_claude_in_pane s:0.1 claude-x claude high || fail 'claude 역할 기동 실패'
+python3 -I - "$RUNTIME_DIR/claude.settings.json" <<'PY2' || fail 'claude 권한 설정 오류'
+import json, sys
+deny = json.load(open(sys.argv[1]))["permissions"]["deny"]
+assert set(deny) == {"Bash(tmux send-keys:*)", "Artifact", "ArtifactComments", "ArtifactData"}, deny
+PY2
+
 # 브라우저 준비는 한 번만 받고, 설치가 실패해도 기동을 막지 않는다.
 (
     npx() { printf '%s\n' "$*" >> "$test_dir/npx_calls"; return "${NPX_RC:-0}"; }

@@ -457,7 +457,8 @@ settings = {
     }
 # claude의 자기 보고 루프는 Stop 명령에서 막고, 지침으로 막히지 않는 직접 tmux 전송은 권한으로 차단한다.
 if env["SETTINGS_ROLE"] == "claude":
-    settings["permissions"] = {"deny": ["Bash(tmux send-keys:*)"]}
+    # Artifact 도구는 팀 흐름에서 쓰지 않는데 정의만 요청마다 약 9.7K 토큰을 차지하므로 이름째 거부해 컨텍스트에서 뺀다.
+    settings["permissions"] = {"deny": ["Bash(tmux send-keys:*)", "Artifact", "ArtifactComments", "ArtifactData"]}
 json.dump(settings, sys.stdout)
 PY
     local settings_arg="--settings $(shell_quote "$settings_file")"
