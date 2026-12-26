@@ -13,8 +13,7 @@ mkdir -p "$test_dir/tmux" "$test_dir/home"
 export STUB_MARK="$test_dir/provider-called"
 claude() { echo claude >> "$STUB_MARK"; return 97; }
 codex() { echo codex >> "$STUB_MARK"; return 97; }
-rtk() { echo rtk >> "$STUB_MARK"; return 97; }
-export -f claude codex rtk
+export -f claude codex
 
 run_setup() {
     # 격리 환경(전용 소켓, 임시 HOME, 공급자 홈 해제, 입력 없음)에서 setup-team.sh를 실행한다. 사용법: run_setup <프로젝트>

@@ -651,21 +651,20 @@ start_codex_in_pane() {
 # ── 공통 (Claude, Codex) — 사전 요구사항 확인 ───────────────
 used_agents_list="${!USED_AGENTS[*]}"
 # 표시 번호는 실제로 도는 단계만 센다 — 단일 공급자 팀에서 번호가 건너뛰지 않게.
-# 공통 3단계(사전 확인, 레이아웃, 기동) + Claude 3 + Codex 2.
+# 공통 3단계(사전 확인, 레이아웃, 기동) + Claude 2 + Codex 2.
 STEP=0
 TOTAL=3
-[ -n "${USED_AGENTS[claude]:-}" ] && TOTAL=$((TOTAL + 3))
+[ -n "${USED_AGENTS[claude]:-}" ] && TOTAL=$((TOTAL + 2))
 [ -n "${USED_AGENTS[codex]:-}" ] && TOTAL=$((TOTAL + 2))
 step "공통 (Claude, Codex) — 사전 요구사항 확인 (${used_agents_list})..."
 
 MISSING=()
 command -v python3 &>/dev/null || MISSING+=("python3 (apt-get install -y python3)")
 command -v tmux &>/dev/null || MISSING+=("tmux (apt-get install -y tmux)")
-# 파일 검색 지침과 rtk rg가 실제 rg 실행 파일을 쓴다.
+# 파일 검색 지침이 실제 rg 실행 파일을 쓴다.
 command -v rg &>/dev/null || MISSING+=("rg (apt-get install -y ripgrep 또는 brew install ripgrep)")
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
     command -v claude &>/dev/null || MISSING+=("claude (npm install -g @anthropic-ai/claude-code)")
-    command -v rtk    &>/dev/null || MISSING+=("rtk (curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | sh)")
 fi
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
     command -v codex &>/dev/null || MISSING+=("codex (npm install -g @openai/codex)")
@@ -701,8 +700,6 @@ if [ -n "${USED_AGENTS[claude]:-}" ]; then
         fi
         echo -e "${GREEN}✅ 로그인 확인 완료${NC}"
     fi
-
-    echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
 fi
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
     echo "  ✅ codex $(codex --version 2>/dev/null | head -1)"
@@ -861,18 +858,6 @@ ensure_playwright_browser() {
 }
 
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
-
-# ── Claude — rtk 훅 초기화 ─────────────────────────────────
-# 로그인 후 생성되는 설정에 훅을 등록한다.
-# 비대화형 telemetry 동의 대기는 환경변수, 응답, timeout으로 차단한다.
-step "Claude — rtk 훅 초기화..."
-
-if printf 'n\n' | RTK_TELEMETRY_DISABLED=1 timeout 15 rtk init -g --auto-patch; then
-    echo -e "  ${GREEN}✅  rtk 훅 등록 완료${NC}"
-else
-    echo -e "  ${YELLOW}⚠️  rtk init 실패 또는 timeout (이미 설정되어 있거나 수동 확인 필요)${NC}"
-    echo -e "  ${YELLOW}   확인: rtk init --show${NC}"
-fi
 
 # ── Claude — 필요한 plugin, skill 설치 ────────────────────────────
 # 플러그인은 통째로 현재 프로젝트의 local 범위에만 설치한다(.claude/settings.local.json, git 제외). 전역 설정은 바꾸지 않는다.

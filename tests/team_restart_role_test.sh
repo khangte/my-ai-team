@@ -69,7 +69,6 @@ while IFS= read -rsn1 ch; do
 done
 EOF
 for n in npx git bun; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_MARK"\nexit 97\n' "$n" > "$HOME/.local/bin/$n"; done
-printf '#!/bin/bash\nexit 0\n' > "$HOME/.local/bin/rtk"
 chmod +x "$HOME/.local/bin"/*
 
 # 임시 프로젝트: 플러그인, gstack 목록이 비어 설치 단계가 외부에 나가지 않게 한다.

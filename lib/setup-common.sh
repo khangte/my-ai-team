@@ -104,7 +104,7 @@ setup_load_team() {
 
 setup_plan() {
     # 단계 수(TOTAL)를 계산하고 설치 대상 공급자(claude, codex)를 출력한다. 기본 단계 수를 인자로 받는다.
-    TOTAL=$(( $1 + 3 ))
+    TOTAL=$(( $1 + 2 ))
     STEP=0
     echo "설치 대상 공급자: claude codex"
 }
@@ -115,19 +115,10 @@ step() {
 }
 
 setup_install_agent_clis() {
-    # claude, rtk, codex CLI를 설치한다. (node, npm이 준비된 뒤 호출)
+    # claude, codex CLI를 설치한다. (node, npm이 준비된 뒤 호출)
     step "claude CLI 확인..."
     command -v claude &>/dev/null || npm install -g @anthropic-ai/claude-code
     echo "  ✅ claude $(claude --version 2>/dev/null | head -1)"
-
-    step "rtk 확인..."
-    # Dockerfile과 같은 버전으로 고정한다.
-    command -v rtk &>/dev/null || curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | RTK_VERSION="${RTK_VERSION:-v0.43.0}" sh
-    if command -v rtk &>/dev/null; then
-        echo "  ✅ rtk $(rtk --version 2>/dev/null | head -1)"
-    else
-        echo "  ⚠️ rtk 설치 확인 실패 — PATH를 확인하세요" >&2
-    fi
 
     step "codex CLI 확인..."
     command -v codex &>/dev/null || npm install -g @openai/codex

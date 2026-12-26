@@ -12,7 +12,7 @@ guard() { # <agent_id 또는 빈 값> <명령> : 종료 코드를 출력한다
 
 # ① 자식(agent_id 있음)의 전송, tmux, 판정 기록, 커밋, push는 래퍼나 하위 셸 안에 있어도 거부한다.
 for c in 'say :0.0 hi' '/opt/ai-setup/bin/say claude "done"' 'cd /p && tmux send-keys -t 1 x Enter' \
-         'SAY_NOWAIT=1 say codex x' 'rtk say x' 'snapshot record --task T --stage review --expect x a' \
+         'SAY_NOWAIT=1 say codex x' 'snapshot record --task T --stage review --expect x a' \
          'snapshot start --task T --kind small' 'git -C /p commit -m x' 'git --config-env user.name=A commit -m x' 'env A=1 git push origin main' \
          'bash -c "say x"' 'echo "$(say x)"' 'true; git commit -qm x'; do
     [ "$(guard a1 "$c")" = 2 ] || fail "① 자식 명령이 통과함: $c"

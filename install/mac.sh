@@ -36,7 +36,7 @@ command -v curl    &>/dev/null || MISSING_BREW+=(curl)
 command -v node    &>/dev/null || MISSING_BREW+=(node)
 # python3는 bin/log-hook(프롬프트, 툴 로깅)이 쓴다.
 command -v python3 &>/dev/null || MISSING_BREW+=(python)
-# 파일 검색 지침과 rtk rg가 실제 rg 실행 파일을 쓴다.
+# 파일 검색 지침이 실제 rg 실행 파일을 쓴다.
 command -v rg &>/dev/null || MISSING_BREW+=(ripgrep)
 if [ ${#MISSING_BREW[@]} -gt 0 ]; then
     brew install "${MISSING_BREW[@]}"

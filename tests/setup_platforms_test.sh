@@ -17,7 +17,7 @@ real_git="$(PATH="${PATH//"$repo_dir/bin/guard:"/}" command -v git)"   # 아래 
 # 외부 도구 스텁: 설치돼 있는 것처럼 동작해 실제 설치가 일어나지 않게 한다.
 stub="$test_dir/stub"
 mkdir -p "$stub/bin"
-for c in tmux git curl python3 rg node claude rtk codex; do
+for c in tmux git curl python3 rg node claude codex; do
     printf '#!/bin/bash\necho "%s 0.0.0"\n' "$c" > "$stub/bin/$c"
 done
 printf '#!/bin/bash\necho "ko_KR.utf8"\n' > "$stub/bin/locale"
@@ -88,7 +88,7 @@ grep -q 'install/mac.sh' <<< "$err" || fail 'Darwin 거부 시 install/mac.sh �
     [ "${PATH%%:*}" = "$HOME/.nvm/versions/node/v20.1.0/bin" ] && [[ "$PATH" == *":/usr/bin:/bin" ]]
 ) || fail 'setup_prepare_linux_path: /mnt 제거 또는 NVM 우선 실패'
 nvmhome="$test_dir/nvmhome"; nvmbin="$nvmhome/.nvm/versions/node/v20.1.0/bin"; mkdir -p "$nvmbin"
-for c in node npm claude rtk codex; do
+for c in node npm claude codex; do
     printf '#!/bin/bash\n[ "$1" = install ] && echo "NPM-INSTALL $*" >> "%s/npm.log"\necho "nvm-%s 1.0"\n' "$test_dir" "$c" > "$nvmbin/$c"
 done
 chmod +x "$nvmbin"/*

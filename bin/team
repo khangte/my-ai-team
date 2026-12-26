@@ -206,7 +206,6 @@ if [ "$action" = doctor ]; then
     check_tool timeout || true
     check_tool realpath || true
     if check_tool claude; then check_auth claude 'Claude에서 /login 실행' auth status; fi
-    check_tool rtk || true
     if check_tool codex; then check_auth codex 'codex login 실행' login status; fi
     if check_tool tmux; then
         if find_session; then

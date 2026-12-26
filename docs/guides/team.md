@@ -41,7 +41,7 @@ gpt-6.2-sol|medium
 - `web-qa`는 Playwright MCP로 키보드 탐색과 포커스 이동, 콘솔 오류, 네트워크 요청 실패를 확인한다. 호출자가 지정한 로컬 또는 격리된 테스트 환경에서 제공된 테스트 계정과 가상 데이터를 쓸 수 있다. 운영 계정 로그인, 실제 결제, 운영 데이터 변경은 금지한다. 인증정보는 화면 증거와 보고서에서 제외한다.
 
 - 도구를 명시한 자식에는 부모의 MCP 도구(Playwright 포함)가 노출되지 않는다. 2026-12-21 격리 실행에서 `backend`, `architect`는 Playwright 도구 0개, `web-qa`는 25개를 받았다.
-- 두 파인 모두 `PreToolUse` 훅 [`bin/child-guard`](../../bin/child-guard)를 둔다. Claude Code와 Codex는 자식의 도구 호출에만 `agent_id`를 붙이므로, 자식의 `say`, `tmux`, `snapshot start/record/hold/release`, `git commit/push`만 거부한다. 래퍼(`env`, `rtk`, `timeout`)와 `sh -c`, `$(...)` 안쪽도 본다. 같은 실행에서 두 CLI 모두 자식의 `say`가 막히고 부모의 `say`는 통과했다.
+- 두 파인 모두 `PreToolUse` 훅 [`bin/child-guard`](../../bin/child-guard)를 둔다. Claude Code와 Codex는 자식의 도구 호출에만 `agent_id`를 붙이므로, 자식의 `say`, `tmux`, `snapshot start/record/hold/release`, `git commit/push`만 거부한다. 래퍼(`env`, `timeout`)와 `sh -c`, `$(...)` 안쪽도 본다. 같은 실행에서 두 CLI 모두 자식의 `say`가 막히고 부모의 `say`는 통과했다.
 - 자식이 끝나면 Claude는 `SubagentStop`, Codex는 부모 턴 안의 이벤트만 낸다. 파인의 `Stop` 훅(미보고 신호)은 부모 턴이 끝날 때 한 번만 돈다.
 
 ## 1번 파인(Codex)의 커밋

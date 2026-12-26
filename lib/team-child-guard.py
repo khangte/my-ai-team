@@ -12,7 +12,7 @@ import shlex
 import sys
 
 # 명령 앞에 붙어 실제 실행 파일을 가리는 래퍼. 그 뒤 단어를 실행 파일로 본다.
-WRAPPERS = {"command", "exec", "env", "rtk", "nohup", "time", "timeout", "sudo", "xargs"}
+WRAPPERS = {"command", "exec", "env", "nohup", "time", "timeout", "sudo", "xargs"}
 SHELLS = {"sh", "bash", "zsh", "dash"}
 
 

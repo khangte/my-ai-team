@@ -28,22 +28,15 @@ ENV LC_ALL=ko_KR.UTF-8
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 ENV PATH=/opt/npm-global/bin:$PATH
 
-ENV RTK_INSTALL_DIR=/opt/rtk-bin
-ENV PATH=/opt/rtk-bin:$PATH
-
 RUN useradd -m -s /bin/bash user
 
-RUN mkdir -p /opt/npm-global /opt/rtk-bin /opt/ai-setup /workspace && \
-    chown -R user:user /opt/npm-global /opt/rtk-bin /opt/ai-setup /workspace
+RUN mkdir -p /opt/npm-global /opt/ai-setup /workspace && \
+    chown -R user:user /opt/npm-global /opt/ai-setup /workspace
 
 USER user
 WORKDIR /workspace
 
 RUN npm install -g @anthropic-ai/claude-code @openai/codex
-
-# 빌드 재현성을 위해 버전을 고정한다.
-ENV RTK_VERSION=v0.43.0
-RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/tags/v0.43.0/install.sh | sh
 
 # 자주 바뀌는 저장소 파일은 마지막에 복사해 위 CLI 설치 레이어 캐시를 유지한다.
 COPY --chown=user:user setup-team.sh /opt/ai-setup/setup-team.sh
