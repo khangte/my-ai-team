@@ -20,6 +20,13 @@ codex() {
     fi
 }
 
+timeout() {
+    # 셸 함수 codex를 부르도록 옵션(--foreground -k 5 600)만 벗기고, timeout_exit이 있으면 시간 초과를 재현한다.
+    shift 4
+    "$@" || return $?
+    return "${timeout_exit:-0}"
+}
+
 # 목록 전체를 역할 홈에 설치한다(scope 옵션은 없다).
 : > "$test_dir/calls"
 output="$(prepare_codex_role_home codex "$test_dir/home")"
@@ -43,6 +50,13 @@ install_exit=1
 output="$(prepare_codex_role_home codex "$test_dir/failed" 2>&1)"
 [[ "$output" == *'Codex 플러그인 설치 실패: sample@local'* ]]
 [[ "$output" != *'✅'* ]]
+
+# 설치가 시간 안에 끝나지 않으면 첫 플러그인에서 멈추고 나머지는 시도하지 않으며 setup은 계속한다.
+install_exit=0 timeout_exit=124
+: > "$test_dir/calls"
+output="$(prepare_codex_role_home codex "$test_dir/stalled" 2>&1)"
+[[ "$output" == *'끝나지 않아 sample@local부터'* && "$output" != *'✅'* ]]
+test "$(grep -cF 'plugin add' "$test_dir/calls")" = 1
 
 # ── config.toml: 저장소 목록 전체와 Playwright MCP를 켠다 ──
 (

@@ -945,7 +945,7 @@ link_codex_base_assets() {
 
 prepare_codex_role_home() {
     # 격리된 역할 홈을 재사용하며 목록의 플러그인을 모두 설치한다(Codex 플러그인 설치에는 scope 옵션이 없다).
-    local role="$1" role_home="$2" plugin
+    local role="$1" role_home="$2" plugin rc
     mkdir -p "$role_home/skills"
     write_codex_role_plugins "$role_home"
     link_codex_base_assets "$role_home"
@@ -957,11 +957,22 @@ prepare_codex_role_home() {
     for plugin in "${CODEX_PLUGINS[@]}"; do
         if codex_plugin_cache "$role_home" "$plugin" >/dev/null; then
             echo "  ℹ️  $plugin 이미 설치됨"
-        elif CODEX_HOME="$role_home" codex plugin add "$plugin" >/dev/null; then
-            echo "  ✅  $plugin 새로 설치됨"
-        else
-            echo -e "${YELLOW}  ⚠️  $role: Codex 플러그인 설치 실패: $plugin${NC}" >&2
+            continue
         fi
+        echo "  ⏳  $plugin 설치 중 (처음에는 Codex가 플러그인 카탈로그 전체를 받아 3분 넘게 걸릴 수 있습니다. 중단하면 처음부터 다시 받습니다)"
+        rc=0
+        # 새 홈의 첫 설치는 카탈로그(약 350MB)를 받느라 160초 걸렸다(실측). 캐시가 생긴 뒤에는 약 8초다.
+        # 서버가 아예 응답하지 않을 때만 끊기도록 넉넉히 제한한다. --foreground는 Ctrl-C가 듣게 한다.
+        CODEX_HOME="$role_home" timeout --foreground -k 5 600 codex plugin add "$plugin" </dev/null >/dev/null || rc=$?
+        case "$rc" in
+            0) echo "  ✅  $plugin 새로 설치됨" ;;
+            124|137)
+                # 같은 카탈로그를 쓰는 나머지도 멈추므로 더 시도하지 않는다. 다음 실행에서 다시 설치한다.
+                echo -e "${YELLOW}  ⚠️  $role: 10분 안에 끝나지 않아 $plugin부터 설치를 건너뜁니다. 다음 실행에서 다시 시도합니다.${NC}" >&2
+                break
+                ;;
+            *) echo -e "${YELLOW}  ⚠️  $role: Codex 플러그인 설치 실패: $plugin${NC}" >&2 ;;
+        esac
     done
 }
 
