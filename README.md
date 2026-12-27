@@ -53,7 +53,7 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 | 1 | codex | gpt-6.2-sol (Codex) | 코드 리뷰, Design QA, 승인 기록, UI 명세 작성과 커밋, 리뷰의 작은 지적 수정과 커밋 |
 
 - 작업 흐름: 0번 파인(Claude)이 직접 수정하거나 자식에게 배분 → 테스트 → codex 검증 → claude 커밋 (리뷰에서 남은 작은 지적은 codex가 고쳐 직접 커밋)
-- UI 작업 흐름: 1번 파인(Codex)의 `ui-designer` 명세와 커밋 → `frontend` 구현 → `web-qa` 화면 증거 → 1번 파인(Codex)이 `design-qa`로 화면 검수 후 코드 리뷰. 기존 화면 한 파일의 국소적인 저위험 문구나 스타일 수정은 `claude`가 직접 고치고 화면 확인 후 코드 리뷰를 받습니다. 의미가 그대로인 오탈자만 고치면 `trivial`로 검사 결과를 기록하고 리뷰를 생략합니다.
+- UI 작업 흐름: 1번 파인(Codex)의 `ui-designer` 명세와 커밋 → `implementer` 구현 → 1번 파인(Codex)이 `design-qa`로 화면 검수 후 코드 리뷰. 기존 화면 한 파일의 국소적인 저위험 문구나 스타일 수정은 `claude`가 직접 고치고 화면 확인 후 코드 리뷰를 받습니다. 의미가 그대로인 오탈자만 고치면 `trivial`로 검사 결과를 기록하고 리뷰를 생략합니다.
 - 직접 수정 조건, 반려와 보류 규칙: [두 파인 팀](docs/guides/team.md)
 - 두 파인 모두 프로젝트 루트에서 실행하며, `.team/`에는 실행 상태(런타임 파일, Codex 격리 홈)만 둔다
 
@@ -64,13 +64,10 @@ docker exec -it claude-env-<프로젝트이름>-<경로체크섬> bash -lc "tmux
 | 호출자 | 에이전트 | 모델 | 역할 |
 | --- | --- | --- | --- |
 | claude | `architect` | opus | 계획, 완료조건 대조 |
-| claude | `backend` | sonnet | 서버, API 구현 |
-| claude | `frontend` | sonnet | 프론트엔드 구현, 반려 수정 |
-| claude | `test-engineer` | haiku | 테스트, 빌드, 린트, 타입 검사 실행과 반복 테스트 작성 |
-| claude | `web-qa` | sonnet | 화면 동작, 접근성 검증과 스크린샷 수집 |
+| claude | `implementer` | sonnet | 화면, 서버, API 구현과 테스트, 반려 수정 |
 | claude, codex | `researcher` | sonnet (Claude), gpt-6.1-terra (Codex) | 코드, git 이력, 웹, 공식 문서, 논문 조사 |
 | codex | `ui-designer` | gpt-6.3-astra | UI/UX 명세 작성(커밋은 부모 1번 파인) |
-| codex | `design-qa` | gpt-6.3-astra | 실제 화면과 명세 대조 |
+| codex | `design-qa` | gpt-6.3-astra | 실제 화면과 명세 대조, 동작과 접근성 검증, 스크린샷 수집 |
 
 - Claude 파인과 Codex 파인은 서로의 서브에이전트 정의를 쓸 수 없습니다.
 - 자식의 `say`, `tmux`, `git commit/push`, `snapshot` 기록은 [bin/child-guard](bin/child-guard)가 거부합니다.

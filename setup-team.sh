@@ -447,7 +447,7 @@ settings = {
         "PreToolUse": tool_log + [
             # 자식(agent_id가 있는 호출)의 파인 간 전송, 판정 기록, 커밋을 막는다.
             hook(env["SETTINGS_CHILD_GUARD"], "Bash"),
-            # 모델을 고정한 자식(frontend)의 Agent 호출이 다른 모델로 바뀌지 않게 한다.
+            # 모델을 고정한 자식(implementer)의 Agent 호출이 다른 모델로 바뀌지 않게 한다.
             hook(env["SETTINGS_CHILD_GUARD"], "Agent|Task")],
         "UserPromptSubmit": [start_log, hook(env["SETTINGS_BUSY_START"]), hook(env["SETTINGS_RECEIPT_CMD"])],
         "SessionStart": [hook(env["SETTINGS_BUSY_CLEAR"])],

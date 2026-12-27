@@ -62,7 +62,7 @@ def blocked(words):
 
 # 모델을 고정한 Claude 자식. 사용자가 정한 모델이라 Agent 호출의 model 인자나 CLAUDE_CODE_SUBAGENT_MODEL로 바꾸지 못한다.
 # 고정값은 정의 파일(.claude/agents/<이름>.md)의 model: 줄에서 읽는다. 훅 cwd 아래를 먼저 보고 없으면 이 저장소 것을 쓴다.
-PINNED_AGENTS = ("frontend",)
+PINNED_AGENTS = ("implementer",)
 
 
 def pinned_model(event, name):

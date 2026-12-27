@@ -55,25 +55,25 @@ copy "$proj"
 for f in "${base_agents[@]}"; do [ -f "$proj/.claude/agents/$(basename "$f")" ] || fail "$(basename "$f") 복사 안 됨"; done
 exclude="$proj/.git/info/exclude"
 ! grep -q 'researcher.md' "$exclude" || fail '기존 파일을 제외 목록에 올림'
-grep -qx '/.claude/agents/test-engineer.md' "$exclude" || fail '복사한 파일이 제외 목록에 없음'
+grep -qx '/.claude/agents/implementer.md' "$exclude" || fail '복사한 파일이 제외 목록에 없음'
 copy "$proj"
-[ "$(grep -c 'test-engineer.md' "$exclude")" = 1 ] || fail '제외 목록에 중복 등록'
+[ "$(grep -c 'implementer.md' "$exclude")" = 1 ] || fail '제외 목록에 중복 등록'
 
 # 복사한 그대로인 파일은 원본이 바뀌면 갱신하고, 사용자가 고친 파일은 그대로 둔다.
 src="$test_dir/src"; mkdir -p "$src/.claude/agents"; cp "${base_agents[@]}" "$src/.claude/agents/"
 copy_from() { mkdir -p "$1/.team"; TEAM_DIR="$repo_dir/team" SCRIPT_DIR="$src" PROJECT_DIR="$1" TEAM_SKILLS_ROOT="$1/.team" bash -ec 'declare -A USED_AGENTS=([claude]=1 [codex]=1); '"$block"; }
 up="$test_dir/up"; mkdir "$up"; copy_from "$up"
-echo edited >> "$up/.claude/agents/web-qa.md"
-echo v2 >> "$src/.claude/agents/test-engineer.md"; echo v2 >> "$src/.claude/agents/web-qa.md"
+echo edited >> "$up/.claude/agents/researcher.md"
+echo v2 >> "$src/.claude/agents/implementer.md"; echo v2 >> "$src/.claude/agents/researcher.md"
 copy_from "$up"
-cmp -s "$src/.claude/agents/test-engineer.md" "$up/.claude/agents/test-engineer.md" || fail '복사본이 새 버전으로 갱신 안 됨'
-[ "$(tail -1 "$up/.claude/agents/web-qa.md")" = edited ] || fail '사용자가 고친 파일을 덮어씀'
-echo v3 >> "$src/.claude/agents/test-engineer.md"; copy_from "$up"
-cmp -s "$src/.claude/agents/test-engineer.md" "$up/.claude/agents/test-engineer.md" || fail '두 번째 갱신 안 됨'
+cmp -s "$src/.claude/agents/implementer.md" "$up/.claude/agents/implementer.md" || fail '복사본이 새 버전으로 갱신 안 됨'
+[ "$(tail -1 "$up/.claude/agents/researcher.md")" = edited ] || fail '사용자가 고친 파일을 덮어씀'
+echo v3 >> "$src/.claude/agents/implementer.md"; copy_from "$up"
+cmp -s "$src/.claude/agents/implementer.md" "$up/.claude/agents/implementer.md" || fail '두 번째 갱신 안 됨'
 
 for f in "$repo_dir"/.codex/agents/*.toml; do [ -f "$proj/.codex/agents/$(basename "$f")" ] || fail "$(basename "$f") Codex 정의 복사 안 됨"; done
 grep -qx "/.codex/agents/$(basename "${codex_agents[0]}")" "$exclude" || fail 'Codex 정의가 제외 목록에 없음'
-grep -qx 'model: sonnet' "$proj/.claude/agents/frontend.md" || fail 'Sonnet 고정 frontend 복사 안 됨'
+grep -qx 'model: sonnet' "$proj/.claude/agents/implementer.md" || fail 'Sonnet 고정 implementer 복사 안 됨'
 [ -f "$proj/.codex/agents/design-qa.toml" ] || fail 'Codex design-qa 복사 안 됨'
 [ -f "$proj/.codex/agents/ui-designer.toml" ] && grep -qx 'name = "ui-designer"' "$proj/.codex/agents/ui-designer.toml" || fail 'Codex ui-designer 복사 안 됨'
 

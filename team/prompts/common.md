@@ -14,7 +14,7 @@
 - UI 명세 요청: `[claude] Task: <id>. Kind: ui-spec. Brief: <요청 파일>. Spec: <명세 경로>`
 - UI 명세 회신: `[codex] Task: <id>. Result: spec-committed. Spec: <경로>. Commit: <sha>`
 - UI 명세 결정 요청: `[codex] Task: <id>. Result: decision-needed. Options: <대안과 장단점>. Recommended: <추천안>`
-- 검증 요청: `[claude] Task: <id>. Kind: <유형>. Revision: <rev>. Owner: <claude|자식>. Changed files: <경로>. Plan/Spec/Evidence: <경로|none>. Tests: <결과>`
+- 검증 요청: `[claude] Task: <id>. Kind: <유형>. Revision: <rev>. Owner: <claude|자식>. Changed files: <경로>. Plan/Spec: <경로|none>. URL: <화면 주소|none>. Tests: <결과>`
 - 검증 회신: `[codex] Task: <id>. Result: <approved|changes-requested|stale|blocked>. Revision: <rev>. Owner: <F1=<담당>|none>. Items: <지적|none>. Tests: <결과>. Unverified: <항목|none>`
 - 고위험 영역: 보안, 인증, 권한, 비밀값, 데이터 삭제나 이전, 외부 공개 인터페이스. 저위험은 여기에 해당하지 않는 것이다.
 - 작은 지적: 국소 수정, 고칠 방향 하나, 동작 의도 불변, UI와 고위험 영역 아님을 모두 만족하는 지적이다. 이것만 남으면 codex는 승인에 `Followups: F1 ...`를 붙인다.
