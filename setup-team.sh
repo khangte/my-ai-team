@@ -8,7 +8,6 @@ set -e
 # 연관 배열, mapfile, ${var^^}는 bash 4+가 필요하다. macOS 기본 bash 3.2는 여기서 막는다.
 [ "${BASH_VERSINFO[0]}" -ge 4 ] || { echo "bash 4+ 필요 (현재 $BASH_VERSION). macOS는 install/mac.sh 안내대로 Homebrew bash로 실행하세요." >&2; exit 1; }
 # team/ 기본 구성 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
-# team/{role}.md 지침 파일 위치. 이 스크립트(ai-setup 리포) 기준이므로 PROJECT_DIR과 무관하다.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEAM_DIR="$SCRIPT_DIR/team"
 BIN_DIR="$SCRIPT_DIR/bin"   # say, log-hook — 오버라이드 대상이 아닌 고정 스크립트
@@ -54,24 +53,12 @@ members_file="$(team_members_file "$SCRIPT_DIR" "$PROJECT_DIR")" || exit 2
     || echo -e "${YELLOW}team/members.conf 발견 → 프로젝트별 팀 구성 사용: $members_file${NC}"
 load_team_members "$members_file" || exit 2
 
-if [ "${#MEMBER_NAMES[@]}" -eq 0 ]; then
-    echo -e "${RED}❌ 팀 구성이 없습니다. $members_file에 멤버 줄을 추가하세요.${NC}" >&2
-    exit 1
-fi
-
 if [ -z "${SESSION:-}" ]; then
     echo -e "${RED}❌ SESSION이 비어 있습니다. $members_file을 확인하세요.${NC}" >&2
     exit 1
 fi
 
 PANE_COUNT=${#MEMBER_NAMES[@]}
-
-# role은 say 주소이자 설정 파일 이름이므로 중복을 허용하지 않는다.
-dup_roles="$(printf '%s\n' "${MEMBER_NAMES[@]}" | sort | uniq -d)"
-if [ -n "$dup_roles" ]; then
-    echo -e "${RED}❌ 중복된 역할: $(echo $dup_roles). $members_file을 확인하세요.${NC}" >&2
-    exit 1
-fi
 
 # ── 역할 하나 재기동(선택, bin/team restart-role) ─────────────
 # TEAM_RESTART_ROLE이 있으면 세션과 다른 파인은 그대로 두고 그 역할만 준비, 재기동한다.
@@ -490,7 +477,6 @@ write_codex_role_agents() {
     fi
 
     # 공통 Stop 로직을 사용하고 로컬 훅 신뢰 승인은 기동 시 처리한다.
-    [ -n "$pane_id" ] || return 0
     stop_hook_cmd_for_role "$role" "$pane_id" "$state_key"
     local log_cmd hooks_json
     log_cmd="$(shell_quote "$BIN_DIR/log-hook") $(shell_quote "$role") $(shell_quote "$PROJECT_DIR")"
@@ -516,12 +502,11 @@ log = hook(env["HOOKS_LOG_CMD"])
 hooks = {
     "SessionStart": [hook(env["HOOKS_BUSY_CLEAR"], "startup|resume|clear|compact")],
     "UserPromptSubmit": [log, hook(env["HOOKS_BUSY_START"]), hook(env["HOOKS_RECEIPT_CMD"])],
-    "PreToolUse": [log],
+    "PreToolUse": [log, hook(env["HOOKS_CHILD_GUARD"], "Bash")],
     "Stop": [hook(env["HOOKS_STOP_CMD"])],
     # 사용자 중단은 Stop 없이 끝난다. 사용자가 파인 앞에 있으므로 미보고 신호 없이 busy만 풀고 큐를 흘린다.
     "Interrupt": [hook(env["HOOKS_INTERRUPT_CMD"])],
     }
-hooks["PreToolUse"].append(hook(env["HOOKS_CHILD_GUARD"], "Bash"))
 json.dump({"hooks": hooks}, sys.stdout)
 PY
 )"
@@ -946,7 +931,6 @@ link_codex_base_assets() {
 prepare_codex_role_home() {
     # 격리된 역할 홈을 재사용하며 목록의 플러그인을 모두 설치한다(Codex 플러그인 설치에는 scope 옵션이 없다).
     local role="$1" role_home="$2" plugin rc
-    mkdir -p "$role_home/skills"
     write_codex_role_plugins "$role_home"
     link_codex_base_assets "$role_home"
     if ! CODEX_HOME="$role_home" codex login status >/dev/null 2>&1; then
@@ -999,6 +983,7 @@ ensure_chromium_deps() {
         [ -z "$missing" ] || break
     done
     [ -n "$missing" ] || return 0
+    TOTAL=$((TOTAL + 1))   # 누락이 있을 때만 생기는 단계라 여기서 센다
     step "공통 — Chromium 시스템 라이브러리 설치 (누락: ${missing% })..."
     if [ -t 0 ] && npx -y playwright install-deps chromium; then
         echo -e "  ${GREEN}✅ Chromium 시스템 라이브러리 설치 완료${NC}"
@@ -1033,13 +1018,7 @@ if [ -z "$RESTART_ROLE" ]; then
 create_team_session
 tmux set-option -t "$SESSION" @team_runtime_dir "$RUNTIME_DIR"
 
-for ((i = 0; i < PANE_COUNT - 1; i++)); do
-    tmux split-window -t "$SESSION:0.$i" -h
-    # 분할마다 균등 배치해야 파인이 많아도 공간이 부족하지 않다.
-    tmux select-layout -t "$SESSION:0" even-horizontal
-done
-
-# 균등 배치 후 main-vertical로 전환해야 좁은 파인이 생기지 않는다.
+tmux split-window -t "$SESSION:0.0" -h
 tmux select-layout -t "$SESSION:0" main-vertical
 
 for ((pane = 0; pane < PANE_COUNT; pane++)); do

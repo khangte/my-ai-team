@@ -53,12 +53,6 @@ if [ -z "$SESSION" ]; then
     echo 'SESSION이 비어 있습니다. team/members.conf를 확인하세요.' >&2
     exit 2
 fi
-duplicates="$(printf '%s\n' "${MEMBER_NAMES[@]}" | sort | uniq -d)"
-if [ -n "$duplicates" ]; then
-    printf '중복된 역할을 확인하세요.\n%s\n' "$duplicates" >&2
-    exit 2
-fi
-
 find_session() {
     local id name
     target=""

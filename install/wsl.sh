@@ -57,12 +57,6 @@ if [ -d "$npm_prefix/lib/node_modules" ] && [ ! -w "$npm_prefix/lib/node_modules
     mkdir -p "$HOME/.local/bin" "$HOME/.local/lib"
     echo "  ✅ npm 전역 prefix: $npm_prefix → $HOME/.local (sudo 없이 설치)"
 fi
-case ":$PATH:" in
-    *":$HOME/.local/bin:"*) ;;
-    *) export PATH="$HOME/.local/bin:$PATH"
-        echo "  ⚠️  ~/.local/bin이 PATH에 없습니다. ~/.bashrc에 추가하세요: export PATH=\"\$HOME/.local/bin:\$PATH\"" ;;
-esac
-
 setup_install_agent_clis
 
 echo -e "\n${GREEN}✅ 의존성 설치 완료. 새 셸을 열거나 source ~/.bashrc 후 setup-team.sh를 실행하세요:${NC}"

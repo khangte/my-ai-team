@@ -7,7 +7,8 @@ load_functions ensure_chromium_deps
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
 YELLOW='' GREEN='' NC=''
-step() { printf '%s\n' "$*"; }
+STEP=3 TOTAL=5
+step() { STEP=$((STEP + 1)); printf '[%s/%s] %s\n' "$STEP" "$TOTAL" "$*"; }
 export PLAYWRIGHT_BROWSERS_PATH="$test_dir/browsers"
 bin="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1/chrome-headless-shell-linux64/chrome-headless-shell"
 mkdir -p "$(dirname "$bin")"
@@ -23,6 +24,8 @@ test -z "$(ensure_chromium_deps 2>&1)"
 ldd() { printf '\tlibnss3.so => not found\n\tlibnspr4.so => not found\n'; }
 out="$(ensure_chromium_deps </dev/null 2>&1)"
 [[ "$out" == *"누락: libnspr4.so libnss3.so)"* ]]
+# 이 단계도 전체 단계 수에 들어가야 마지막 단계가 [6/5]가 되지 않는다.
+[[ "$out" == *"[4/6] "* ]]
 [[ "$out" == *"npx -y playwright install-deps chromium"* ]]
 test ! -e "$test_dir/npx.log"
 
