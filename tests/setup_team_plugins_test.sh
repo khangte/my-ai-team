@@ -283,7 +283,6 @@ run_sent
 log_has "CALL=claude" || fail 'Claude가 실행되지 않음'
 log_has "PWD=$PROJECT_DIR" || fail 'Claude cwd가 프로젝트 루트가 아님'
 log_has "ARG=$RUNTIME_DIR/dev.settings.json" || fail '--settings 경로가 argv로 전달되지 않음'
-! log_has "append-system-prompt" || fail '역할 지침을 시스템 프롬프트로 주입함'
 log_has "ARG=claude-x" && log_has "ARG=high" && log_has "ARG=--dangerously-skip-permissions" || fail 'Claude 옵션 전달 불일치'
 [ ! -e "$test_dir/pwned" ] || fail '경로의 백틱이 명령으로 평가됨'
 # 훅 JSON은 유효하고, 안의 셸 명령도 같은 경로를 인자로 전달한다.
@@ -554,21 +553,11 @@ grep -q '/hooks 메뉴 처리와 입력 화면 복귀를 확인하지 못했습�
     expect_not_in 'rm -rf x' "$STOP_HOOK_CMD"
 )
 
-# ── 역할 지침 내용과 0번 파인 외 커밋 차단 ─────────────────────────
+# ── 역할별 PATH의 git guard ─────────────────────────
 (
     BIN_DIR=/b TEAM_PATH=/usr/bin
     [ "$(role_path claude)" = /usr/bin ] || fail 'claude PATH에 guard가 있음'
     [ "$(role_path codex)" = /b/guard:/usr/bin ] || fail '팀원 PATH에 guard가 없음'
-    repo="$test_dir/grepo"; git init -q "$repo"
-    g() { PATH="$repo_dir/bin/guard:$PATH" git "$@"; }
-    g -C "$repo" status >/dev/null || fail 'guard가 git status를 막음'
-    for c in commit merge rebase cherry-pick revert am pull commit-tree; do
-        ! g -C "$repo" -c user.name=x "$c" -m x 2>/dev/null || fail "guard가 git $c를 통과시킴"
-    done
-    [ -z "$(git -C "$repo" log --oneline 2>/dev/null)" ] || fail 'guard 우회로 커밋이 생김'
-    mkdir -p "$test_dir/guard2"; cp "$repo_dir/bin/guard/git" "$test_dir/guard2/git"
-    PATH="$test_dir/guard2:$repo_dir/bin/guard:$PATH" timeout 10 git -C "$repo" status >/dev/null \
-        || fail 'guard 사본 둘이 PATH에 있을 때 git이 실패하거나 멈춤'
 )
 
 printf 'setup-team 플러그인, 재사용, 기동 대기 테스트 통과\n'

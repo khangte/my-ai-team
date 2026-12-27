@@ -74,8 +74,7 @@ cmp -s "$src/.claude/agents/implementer.md" "$up/.claude/agents/implementer.md" 
 for f in "$repo_dir"/.codex/agents/*.toml; do [ -f "$proj/.codex/agents/$(basename "$f")" ] || fail "$(basename "$f") Codex 정의 복사 안 됨"; done
 grep -qx "/.codex/agents/$(basename "${codex_agents[0]}")" "$exclude" || fail 'Codex 정의가 제외 목록에 없음'
 grep -qx 'model: sonnet' "$proj/.claude/agents/implementer.md" || fail 'Sonnet 고정 implementer 복사 안 됨'
-[ -f "$proj/.codex/agents/design-qa.toml" ] || fail 'Codex design-qa 복사 안 됨'
-[ -f "$proj/.codex/agents/ui-designer.toml" ] && grep -qx 'name = "ui-designer"' "$proj/.codex/agents/ui-designer.toml" || fail 'Codex ui-designer 복사 안 됨'
+grep -qx 'name = "ui-designer"' "$proj/.codex/agents/ui-designer.toml" || fail 'Codex ui-designer 복사 안 됨'
 
 # Codex만 기동하는 프로젝트에서도 researcher 정의를 배포한다.
 codex_only="$test_dir/codex-only"

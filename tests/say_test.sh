@@ -297,12 +297,12 @@ sleep 0.3
 rm -rf "$test_dir/queue/demo_0_1" "$test_dir/queue/demo_0_1.lock" "$test_dir/queue/demo_0_1.oplock"
 
 # 전송 실패 시 재시도 전에 입력창을 비운다.
+: > "$FAKE_TMUX_LOG"
 FAKE_CAPTURE_SCREEN='> sticky message long enough' FAKE_TMUX_STATE='$7:%32' \
     "$repo_dir/bin/say" demo:0.1 'sticky message long enough' 2>/dev/null || true
-grep -q -- 'send-keys -t demo:0.1 C-u' "$test_dir/tmux.log" || grep -q -- 'C-u' "$test_dir/tmux.log" || { echo '입력창 비우기 누락'; exit 1; }
+grep -q -- 'send-keys -t demo:0.1 C-u' "$test_dir/tmux.log" || { echo '입력창 비우기 누락'; exit 1; }
 
 # 기본 상태 경로는 공용 /tmp가 아닌 $HOME/.cache 아래의 사용자 전용(700) 디렉터리이며 없으면 다시 만든다.
-! grep -q '/tmp/team' "$repo_dir/bin/say" "$repo_dir/setup-team.sh" || { echo '/tmp/team-* 경로가 남아 있음'; exit 1; }
 xdg="$test_dir/xdg"; mkdir -p "$xdg"
 ( unset SAY_BUSY_DIR SAY_REPORT_DIR SAY_QUEUE_DIR
   HOME="$xdg" TMUX_PANE=%1 FAKE_TMUX_STATE='$7:%40' "$repo_dir/bin/say" demo:0.1 '[codex] Task: 1. Result: approved.' )

@@ -48,6 +48,9 @@ GITARGS=(commit -qm x -- f); gg TEAM_GIT_COMMIT=1 || fail '⑤ 1번 파인의 co
 for c in merge cherry-pick revert am rebase pull commit-tree; do
     GITARGS=("$c" HEAD); ! gg TEAM_GIT_COMMIT=1 2>/dev/null || fail "⑤ 1번 파인에서 $c가 통과함"
 done
+GITARGS=(status); gg TEAM_X=1 >/dev/null || fail '⑤ guard가 status를 막음'
+mkdir "$g/guard2"; cp "$repo_dir/bin/guard/git" "$g/guard2/git"
+PATH="$g/guard2:$repo_dir/bin/guard:$PATH" timeout 10 git -C "$g/r" status >/dev/null || fail '⑤ guard 사본 둘이 PATH에 있을 때 git이 실패하거나 멈춤'
 # 자식(agent_id)의 commit과 push는 TEAM_GIT_COMMIT을 물려받아도 child-guard 훅이 막는다.
 [ "$(guard a1 'TEAM_GIT_COMMIT=1 git commit -m x -- f')" = 2 ] || fail '⑤ 자식의 commit이 통과함'
 

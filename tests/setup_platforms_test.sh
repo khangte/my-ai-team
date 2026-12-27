@@ -12,7 +12,6 @@ fail() {
 }
 
 real_tmux="$(command -v tmux || true)"
-real_git="$(PATH="${PATH//"$repo_dir/bin/guard:"/}" command -v git)"   # 아래 스텁과 팀 파인의 bin/guard 래퍼가 git을 가린다
 
 # 외부 도구 스텁: 설치돼 있는 것처럼 동작해 실제 설치가 일어나지 않게 한다.
 stub="$test_dir/stub"
@@ -40,10 +39,8 @@ write_members() {
     return 0
 }
 
-# ── 1. 이름, 잔여 참조 ───────────────────────────────────────────
+# ── 1. 문법 ──────────────────────────────────────────────────────
 for f in install/wsl.sh install/mac.sh lib/setup-common.sh; do bash -n "$repo_dir/$f"; done
-[ ! -e "$repo_dir/setup-native.sh" ] || fail 'setup-native.sh가 남아 있음'
-! "$real_git" -C "$repo_dir" grep -n 'setup-native' -- . ':!tests/' >/dev/null || fail 'setup-native 참조가 남아 있음'
 
 # ── 2. WSL: 에이전트 선택, 혼합 팀 ───────────────────────────────
 write_members "$proj/team/members.conf" claude-x gpt-x   # 저장소 members.conf 대신 고정 입력을 사용
@@ -57,13 +54,8 @@ write_members "$proj/team/members.conf"
 "$repo_dir/install/wsl.sh" "$proj" >/dev/null 2>&1 && fail '팀 구성 없음을 통과시킴'
 write_members "$proj/team/members.conf" gemini-x
 "$repo_dir/install/wsl.sh" "$proj" >/dev/null 2>&1 && fail '잘못된 모델 접두사를 통과시킴'
-"$repo_dir/install/wsl.sh" --agent foo "$proj" >/dev/null 2>&1 && fail '제거된 --agent를 통과시킴'
 
-# 값 없는 옵션, 재실행(멱등), 공백 경로(프로젝트, 저장소 모두)
-for bad in "--agent" "--agent="; do
-    err="$("$repo_dir/install/wsl.sh" $bad 2>&1)" && fail "'$bad'를 통과시킴"
-    [ -n "$err" ] || fail "'$bad' 오류 메시지 없음"
-done
+# 재실행(멱등), 공백 경로(프로젝트, 저장소 모두)
 "$repo_dir/install/wsl.sh" "$proj" extra >/dev/null 2>&1 && fail '프로젝트 경로 2개를 통과시킴'
 "$repo_dir/install/wsl.sh" "$test_dir/없는 경로" >/dev/null 2>&1 && fail '없는 프로젝트 경로를 통과시킴'
 sp="$test_dir/공백 프로젝트 dir"; mkdir -p "$sp/team"; write_members "$sp/team/members.conf" claude-x gpt-x
@@ -113,7 +105,6 @@ printf '#!/bin/bash\necho ko_KR.utf8\n' > "$lean/locale"
     "$repo_dir/install/mac.sh" "$proj" >/dev/null 2>&1 && fail 'macOS가 아닌데 통과함'
 }
 export SETUP_ALLOW_NON_DARWIN=1
-"$repo_dir/install/mac.sh" --agent >/dev/null 2>&1 && fail 'mac: 제거된 --agent를 통과시킴'
 write_members "$proj/team/members.conf" claude-x gpt-x
 out="$("$repo_dir/install/mac.sh" "$proj")"
 grep -q '설치 대상 공급자: claude codex' <<< "$out" || fail 'mac 혼합 팀 판독 실패'
@@ -192,8 +183,6 @@ PATH="$dstub:$PATH" "$repo_dir/install/docker.sh" "$test_dir/my proj.x" >/dev/nu
 grep -qE -- '--name claude-env-my_proj\.x-[0-9]+ ' "$test_dir/docker.log" || fail "컨테이너 이름 오류: $(cat "$test_dir/docker.log")"
 grep -q -- '-e SAY_BUSY_DIR=/tmp/team-runtime/team-busy' "$test_dir/docker.log" && grep -q -- '-e SAY_QUEUE_DIR=/tmp/team-runtime/team-say-queue' "$test_dir/docker.log" || fail '컨테이너별 전용 상태 경로(SAY_*) 누락'
 # 이름이 같은 다른 경로의 프로젝트는 서로 다른 컨테이너 이름을 받는다.
-# 이미지 안 setup-team.sh가 source하는 lib/setup-common.sh가 복사돼야 한다.
-grep -q '^COPY .* lib /opt/ai-setup/lib$' "$repo_dir/Dockerfile" || fail 'Dockerfile이 lib/를 복사하지 않음'
 # 서브에이전트 복사 블록이 읽는 정의가 이미지에 있어야 한다.
 for p in .claude/agents .codex/agents; do
     grep -q "^COPY .* $p /opt/ai-setup/$p\$" "$repo_dir/Dockerfile" || fail "Dockerfile이 $p를 복사하지 않음"

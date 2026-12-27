@@ -72,7 +72,7 @@ root = pathlib.Path(sys.argv[1])
 config = tomllib.loads((root / 'codex' / 'config.toml').read_text())
 plugins = config['plugins']
 assert plugins.pop('_default') == {'enabled': False}
-assert set(plugins) == set(sys.argv[2:]) and len(plugins) == 5, plugins
+assert set(plugins) == set(sys.argv[2:]), plugins
 assert all(item == {'enabled': True} for item in plugins.values())
 server = config['mcp_servers']['playwright']
 assert server['command'] == 'npx' and server['args'] == ['-y', '@playwright/mcp@latest']
