@@ -358,7 +358,8 @@ start_claude_in_pane s:0.1 claude-x claude high || fail 'claude 역할 기동 �
 python3 -I - "$RUNTIME_DIR/claude.settings.json" <<'PY2' || fail 'claude 권한 설정 오류'
 import json, sys
 deny = json.load(open(sys.argv[1]))["permissions"]["deny"]
-assert set(deny) == {"Bash(tmux send-keys:*)", "Artifact", "ArtifactComments", "ArtifactData"}, deny
+assert set(deny) == {"Bash(tmux send-keys:*)", "Artifact", "ArtifactComments", "ArtifactData",
+                     "ScheduleWakeup", "ReportFindings", "ListAgents"}, deny
 PY2
 
 # 브라우저 준비는 한 번만 받고, 설치가 실패해도 기동을 막지 않는다.
