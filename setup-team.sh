@@ -258,6 +258,42 @@ team_owned_clean() {
     rm -f "$dir/.ai-setup-owned"
 }
 
+link_skill() {
+    # 사용법: link_skill <대상> <링크 경로>
+    # 스킬 링크를 만든다. 같은 대상을 가리키는 링크가 이미 있으면 "이미 있음"만 알리고 0을 반환한다.
+    # 같은 경로의 다른 항목은 사용자 것이므로 덮어쓰지 않고 1을 반환한다.
+    local target="$1" link="$2"
+    if [ -L "$link" ] && [ "$(realpath "$link" 2>/dev/null)" = "$target" ]; then
+        echo "  ℹ️  ${link#"$PROJECT_DIR"/} 이미 있음"
+        return 0
+    fi
+    if [ -e "$link" ] || [ -L "$link" ]; then
+        echo -e "${YELLOW}  ⚠️  '${link#"$PROJECT_DIR"/}'에 기존 항목이 있어 덮어쓰지 않습니다 (사용자 항목 보존)${NC}" >&2
+        return 1
+    fi
+    mkdir -p "$(dirname "$link")"
+    ln -s "$target" "$link"
+    echo "  ✅  ${link#"$PROJECT_DIR"/} 연결됨"
+}
+
+link_skills() {
+    # 사용법: link_skills <링크 디렉터리> <스킬 폴더 경로>...
+    # SKILL.md가 있는 폴더를 폴더 이름 그대로 연결한다. 상대 경로는 프로젝트 루트 기준이다.
+    # 프로젝트 안에 만든 링크는 git 로컬 제외 목록에도 올린다.
+    local dest="$1" path src name
+    shift
+    for path in "$@"; do
+        src="$(cd "$PROJECT_DIR" && realpath -ms -- "$path")"
+        name="${src##*/}"
+        if [ ! -f "$src/SKILL.md" ]; then
+            echo -e "${YELLOW}  ⚠️  스킬 폴더가 아닙니다 (SKILL.md 없음): $path${NC}" >&2
+            continue
+        fi
+        link_skill "$(realpath "$src")" "$dest/$name" || continue
+        case "$dest" in "$PROJECT_DIR/.team"/*) ;; "$PROJECT_DIR"/*) git_exclude_add "/${dest#"$PROJECT_DIR"/}/$name" ;; esac
+    done
+}
+
 # ── 유틸: 셸 인자 직렬화 ────────────────────────────────────
 shell_quote() {
     # 작은따옴표를 포함한 값을 POSIX 셸의 한 인자로 직렬화한다.
@@ -817,9 +853,9 @@ ensure_playwright_browser() {
 
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
 
-# ── Claude — 필요한 plugin 설치 ────────────────────────────
+# ── Claude — 필요한 plugin, skill 설치 ────────────────────────────
 # 플러그인은 통째로 현재 프로젝트의 local 범위에만 설치한다(.claude/settings.local.json, git 제외). 전역 설정은 바꾸지 않는다.
-step "Claude — 필요한 plugin 설치..."
+step "Claude — 필요한 plugin, skill 설치..."
 
 install_claude_plugins() {
     # 이 프로젝트 local 범위에 이미 설치, 활성화된 것은 안내만 하고 나머지만 마켓플레이스 등록 후 설치한다.
@@ -856,12 +892,19 @@ install_claude_plugins
 
 ensure_playwright_browser
 
+# 폴더가 symlink면 링크가 프로젝트 밖에 생기므로 만들지 않는다.
+if [ "${#CLAUDE_SKILLS[@]}" -gt 0 ] && { [ -L "$PROJECT_DIR/.claude" ] || [ -L "$PROJECT_DIR/.claude/skills" ]; }; then
+    echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/.claude 또는 그 skills 폴더가 symlink라 스킬을 링크하지 않습니다${NC}" >&2
+else
+    link_skills "$PROJECT_DIR/.claude/skills" "${CLAUDE_SKILLS[@]}"
+fi
+
 fi
 
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
 
-# ── Codex — 필요한 plugin 설치 ──────────────────────────────────
-step "Codex — 필요한 plugin 설치..."
+# ── Codex — 필요한 plugin, skill 설치 ──────────────────────────────────
+step "Codex — 필요한 plugin, skill 설치..."
 
 base_codex_home="${CODEX_HOME:-$HOME/.codex}"
 
@@ -926,6 +969,7 @@ for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
     role="${MEMBER_NAMES[$role_index]}"
     prepare_codex_role_home "$role" "$TEAM_SKILLS_ROOT/$role/.codex-home"
+    link_skills "$TEAM_SKILLS_ROOT/$role/.codex-home/skills" "${CODEX_SKILLS[@]}"
 done
 ensure_playwright_browser
 

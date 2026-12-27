@@ -1,4 +1,4 @@
-# team/config.claude.sh — Claude 플러그인 목록
+# team/config.claude.sh — Claude 플러그인, 스킬 목록
 
 # 대상 프로젝트에 같은 파일을 두면 이 파일 대신 그것만 쓴다(병합하지 않음).
 # 모델은 members.conf에서 정한다.
@@ -19,3 +19,7 @@ CLAUDE_PLUGINS=(
     "ponytail@ponytail"
     "caveman@caveman"
 )
+
+# 플러그인이 아닌 개별 스킬. SKILL.md가 있는 폴더 경로를 적으면 프로젝트 .claude/skills/에 링크한다(git 로컬 제외).
+# 상대 경로는 프로젝트 루트 기준이다. 예: CLAUDE_SKILLS=(~/my-skills/review team/skills/my-skill)
+CLAUDE_SKILLS=()

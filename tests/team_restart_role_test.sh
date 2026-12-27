@@ -73,7 +73,8 @@ chmod +x "$HOME/.local/bin"/*
 
 # 임시 프로젝트: 플러그인 목록이 비어 설치 단계가 외부에 나가지 않게 한다.
 p="$t/proj"; mkdir -p "$p/team"
-printf 'declare -A CLAUDE_PLUGIN_MARKETPLACES=()\nCLAUDE_PLUGINS=()\n' > "$p/team/config.claude.sh"
+printf 'declare -A CLAUDE_PLUGIN_MARKETPLACES=()\nCLAUDE_PLUGINS=()\nCLAUDE_SKILLS=(team/skills/demo)\n' > "$p/team/config.claude.sh"
+mkdir -p "$p/team/skills/demo"; echo demo > "$p/team/skills/demo/SKILL.md"
 printf 'CODEX_PLUGINS=()\n' > "$p/team/config.codex.sh"
 cat > "$p/team/members.conf" <<'EOF'
 # 사용자 주석은 보존된다
@@ -127,6 +128,7 @@ ls "$p/team/" | grep -q '\.bak\.' && fail "설정 백업 파일이 남음"
 # ── 2. claude를 다른 Claude 모델로 재기동 ──
 out="$(run_team restart-role claude claude-opus-5-5 "$p")" || fail "재기동 실패: $out"
 after="$(panes)"
+[ "$(cat "$p/.claude/skills/demo/SKILL.md")" = demo ] || fail "CLAUDE_SKILLS에 적은 스킬이 연결되지 않음: $out"
 # 같은 세션, 같은 파인 ID에서 대상 프로세스만 바뀌고 다른 파인은 그대로다.
 [ "$(tmux list-sessions | wc -l)" -eq 1 ] || fail "세션이 새로 생기거나 사라짐"
 [ "$(grep -v '|claude$' <<< "$after")" = "$(grep -v '|claude$' <<< "$before")" ] || fail "다른 파인이 바뀜: $after"
@@ -140,7 +142,8 @@ old="$(grep '|claude$' <<< "$before")" new="$(grep '|claude$' <<< "$after")"
 # claude 대역이 지정 모델, effort로 프로젝트 루트(.team/<역할>이 아님)에서 떴고, codex는 호출되지 않았다.
 grep -q -- '^claude --model claude-opus-5-5 --effort high ' "$STUB_MARK" || fail "claude 기동 인자 없음: $(cat "$STUB_MARK")"
 [ "$(grep '^cwd ' "$STUB_MARK" | tail -1)" = "cwd $(realpath "$p")" ] || fail "claude가 프로젝트 루트에서 뜨지 않음: $(grep '^cwd ' "$STUB_MARK")"
-! grep -q '^\(codex\|git\|bun\) ' "$STUB_MARK" || fail "다른 공급자, 네트워크 대역 호출: $(cat "$STUB_MARK")"
+# 스킬 링크를 제외 목록에 올리는 로컬 git 조회만 허용한다.
+! grep '^\(codex\|git\|bun\) ' "$STUB_MARK" | grep -qv '^git .* rev-parse --git-path info/exclude$' || fail "다른 공급자, 네트워크 대역 호출: $(cat "$STUB_MARK")"
 # 기동 때 정한 세션 ID가 인자와 기록 파일에 같이 남는다(사용량 집계용). 재기동마다 새 ID를 덧붙인다.
 sid="$(grep -o -- '--session-id [0-9a-f-]*' "$STUB_MARK" | tail -1 | cut -d' ' -f2)"
 [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] || fail "--session-id 없음: $(cat "$STUB_MARK")"
