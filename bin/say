@@ -50,7 +50,7 @@ case "$msg" in
     *$'\t'*) msg="$(printf '%s' "$msg" | tr '\t' ' ')" ;;
 esac
 
-if [ "$msg" != "${msg%$'\n'*}" ] || [ "$msg" != "${msg#*$'\n'}" ]; then
+if [[ "$msg" == *$'\n'* ]]; then
     line_count=$(printf '%s\n' "$msg" | grep -c '')
     # 항목 경계는 남기되 빈 줄에서 생긴 중복 구분자는 제거한다.
     msg="$(printf '%s\n' "$msg" | awk 'NF { printf "%s%s", sep, $0; sep=" / " }')"
@@ -65,7 +65,7 @@ fi
 [ "$drain_only" = true ] || [ -n "$msg" ] || { echo "say: 빈 메시지" >&2; exit 1; }
 # 입력창은 첫 글자 !를 셸 명령으로, /를 슬래시 명령으로 해석해 메시지가 실행되거나 사라진다.
 case "$msg" in
-    [\!/]*) [ "$drain_only" = true ] || { echo "say: 메시지가 '${msg:0:1}'로 시작하면 명령으로 해석됩니다. 앞에 [역할] 접두사를 붙이세요." >&2; exit 1; } ;;
+    [\!/]*) echo "say: 메시지가 '${msg:0:1}'로 시작하면 명령으로 해석됩니다. 앞에 [역할] 접두사를 붙이세요." >&2; exit 1 ;;
 esac
 
 new_message_id() { od -An -tx1 -N8 /dev/urandom | tr -d ' \n'; }
@@ -190,11 +190,9 @@ if [[ ! "$resolved_state" =~ ^\$[0-9]+:%[0-9]+$ ]]; then
     resolved_state="${resolved_pane:-$pane}"
 fi
 state_key="${resolved_state//[^0-9A-Za-z]/_}"
-# busy 마커 소유권 대조용 세대. 서버는 pid와 시작 시각, 파인은 pane_pid다. 읽지 못하면 대조를 건너뛴다.
+# busy 마커 소유권 대조용 세대. 서버는 pid와 시작 시각, 파인은 pane_pid(pane_available이 읽는다)다. 읽지 못하면 대조를 건너뛴다.
 server_gen="$(tmux display-message -p -t "$pane" '#{pid}:#{start_time}' 2>/dev/null || true)"
 [[ "$server_gen" =~ ^[0-9]+:[0-9]+$ ]] || server_gen=""
-pane_gen="$(tmux display-message -p -t "$pane" '#{pane_pid}' 2>/dev/null || true)"
-[[ "$pane_gen" =~ ^[0-9]+$ ]] || pane_gen=""
 
 # 대상, 발신 역할과 대상 프로젝트는 한 번만 읽는다. 큐 줄 대조, 실패 기록, 계측이 같은 값을 쓴다.
 to_role="$(tmux display-message -p -t "$pane" '#{@role}' 2>/dev/null || true)"
@@ -210,7 +208,6 @@ STATE_ROOT="$HOME/.cache"
 BUSY_DIR="${SAY_BUSY_DIR:-$STATE_ROOT/team-busy}"
 REPORT_DIR="${SAY_REPORT_DIR:-$STATE_ROOT/team-say}"
 STARTUP_GRACE=45
-QUEUE_DELAY_SECONDS=1800
 
 RECEIPT_TOOL="$(dirname "${BASH_SOURCE[0]}")/../lib/team-receipt.py"
 
@@ -381,7 +378,6 @@ show_queue_status() {
         # watcher 없이 남은 큐는 Stop 훅 drain을 기다린다. 훅이 없으면 직접 흘려야 한다.
         printf ', watcher 없음(say --drain %s)' "$queue_key"
     fi
-    [ ! -f "$queue_file.delayed" ] || printf ', 전송 지연'
     printf ', 가장 오래된 %s\n' "${oldest:-형식 오류 줄}"
 }
 
@@ -390,11 +386,11 @@ if [ "$status_only" = true ]; then
     exit 0
 fi
 
-target_busy=false receiver_state=unknown
+target_busy=false 
 if ! pane_available; then
     target_busy=true
 elif [ -z "${SAY_NOWAIT:-}" ]; then
-    if is_busy; then target_busy=true receiver_state=busy; else receiver_state=idle; fi
+    if is_busy; then target_busy=true; fi
 fi
 
 # Stop 훅은 다른 전달과 경합하면 기다리지 않고 다음 Stop이나 watcher에 맡긴다.
@@ -427,7 +423,6 @@ if [ "$drain_only" = false ] && { [ -n "${SAY_NOWAIT:-}" ] || [ "$target_busy" =
     fi
 fi
 
-mkdir -p -m 700 "$QUEUE_DIR"
 if [ "$drain_only" = false ]; then
     queue_lock
     # 줄 형식: id<TAB>역할<TAB>프로젝트<TAB>적재 epoch<TAB>본문. 본문의 탭은 위에서 공백으로 바꿨다. 이전 형식 줄에는 epoch 칸이 없다.
@@ -466,7 +461,7 @@ record_failure() {
 line_role="" line_project=""
 
 release_watcher() {
-    rm -f "$lock_file/owner" "$queue_file.delayed"
+    rm -f "$lock_file/owner"
     rmdir "$lock_file" 2>/dev/null || true
 }
 
@@ -492,7 +487,7 @@ process_queue() {
             queue_unlock
 
             # 대기 원인과 시작 시각을 남겨 team status, say --status가 정체를 진단하게 한다.
-            local wait_started=$SECONDS wait_since
+            local wait_since
             wait_since="$(date +%s)"
             while true; do
                 if ! pane_available; then
@@ -503,12 +498,9 @@ process_queue() {
                 is_busy || break
                 [ "$drain_once" = false ] || return 0
                 printf '%s %s\n' "${busy_reason:-busy}" "$wait_since" > "$queue_file.wait"
-                if [ "$((SECONDS - wait_started))" -ge "$QUEUE_DELAY_SECONDS" ]; then
-                    : > "$queue_file.delayed"
-                fi
                 sleep 3
             done
-            rm -f "$queue_file.delayed" "$queue_file.wait"
+            rm -f "$queue_file.wait"
 
             queue_lock
             if [ ! -s "$queue_file" ]; then
