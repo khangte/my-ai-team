@@ -18,7 +18,7 @@ gpt-6.2-sol|medium
 - 지침은 [`team/prompts/`](../../team/prompts/)에 공통(`common.md`), 0번 파인(`CLAUDE.md`), 1번 파인(`AGENTS.md`)으로 나눠 둔다. setup은 파인을 띄울 때 공통과 자기 지침만 이어 주입한다(Claude는 `--append-system-prompt-file`, Codex는 격리 홈의 `AGENTS.md`). 프로젝트의 `CLAUDE.md`, `AGENTS.md`는 건드리지 않으며 원래 내용은 그대로 함께 적용된다. 주입한 지침은 Claude 자식에게 전달되지 않으므로 자식에게 필요한 규칙은 자식 정의에 둔다. 훅(`hooks.json`)은 `.team/codex/.codex-home`에 생성하므로 프로젝트의 `.codex`는 건드리지 않는다.
 - 자식 정의(`.claude/agents/`, `.codex/agents/`)를 대상 프로젝트로 복사한다.
 - Playwright 플러그인은 목록 전체의 일부로 claude(Claude 프로젝트 local 범위)와 codex(Codex 격리 홈) 양쪽에 설치된다. `design-qa` 자식이 실제 화면을 열어 검증하고 증거를 남긴다.
-- 플러그인은 `team/config.claude.sh`, `team/config.codex.sh`의 목록 전체를 이 프로젝트에만 설치한다(Claude는 `--scope local`). gstack은 스킬만 쓴다.
+- 플러그인은 `team/config.claude.sh`, `team/config.codex.sh`의 목록 전체를 이 프로젝트에만 설치한다(Claude는 `--scope local`).
 - 모델 배정(사용자 결정, 2026-12-21): UI/UX 명세와 Design QA는 Codex GPT-6.3 Astra, 프론트엔드 구현과 반려 수정은 Claude Sonnet 5.5(`claude-sonnet-5-5`), 독립 코드 리뷰는 Codex GPT-6.2 Sol, 리드와 백엔드는 Claude Sonnet 5.5다. 2026-12-28에 `backend`와 `frontend`를 `implementer`로 합치고 `test-engineer`를 없앴다. `web-qa`는 `design-qa`에 합쳤다. 구현 모델은 `sonnet` 고정 그대로다. 상주 파인은 두 개 그대로다.
 - 자식은 프로젝트의 스킬과 플러그인을 쓴다. 자식 정의의 `skills:`가 역할에 맞는 superpowers 스킬(`superpowers:writing-plans` 등)을 미리 싣는다. 이 이름 형식은 실제 Claude에서 확인하지 못했다.
 - Claude 자식의 `model`과 `effort`는 정의에 고정한다. 다른 모델은 실험으로만 쓰고 확인한 뒤 바꾼다.

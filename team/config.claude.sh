@@ -1,4 +1,4 @@
-# team/config.claude.sh — Claude 플러그인, 스킬 목록
+# team/config.claude.sh — Claude 플러그인 목록
 
 # 대상 프로젝트에 같은 파일을 두면 이 파일 대신 그것만 쓴다(병합하지 않음).
 # 모델은 members.conf에서 정한다.
@@ -19,6 +19,3 @@ CLAUDE_PLUGINS=(
     "ponytail@ponytail"
     "caveman@caveman"
 )
-
-# gstack 스킬. 공식 설치본(~/.claude/skills/gstack)에서 프로젝트 .claude/skills/로 링크한다(git 로컬 제외).
-CLAUDE_GSTACK_SKILLS=(spec plan-eng-review health)

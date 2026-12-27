@@ -12,7 +12,7 @@ fail() { printf '실패: %s\n' "$*" >&2; exit 1; }
 source "$repo_dir/tests/lib.sh"
 load_functions write_codex_role_plugins codex_plugin_cache \
     link_codex_base_assets prepare_codex_role_home \
-    start_codex_in_pane shell_quote say_state_exports create_team_session role_path codex_gstack_skills
+    start_codex_in_pane shell_quote say_state_exports create_team_session role_path
 TEAM_PATH="$PATH"
 BUSY_STATE_DIR=/state/busy REPORT_STATE_DIR=/state/say QUEUE_STATE_DIR=/state/queue PROJECT_DIR="${PROJECT_DIR:-/p}"
 YELLOW='' RED='' GREEN='' NC=''

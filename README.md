@@ -100,13 +100,12 @@ gpt-6.2-sol|medium
 | `team/prompts/common.md` | 두 파인이 함께 지키는 규칙과 메시지 형식. 아래 두 지침 앞에 붙는다 |
 | `team/prompts/CLAUDE.md` | 0번 파인 전용 지침. 기동할 때 `--append-system-prompt-file`로 주입 |
 | `team/prompts/AGENTS.md` | 1번 파인 전용 지침. 기동할 때 격리 홈의 `AGENTS.md`(`.team/codex/.codex-home/`)로 주입 |
-| `team/config.claude.sh`/`team/config.codex.sh` | 설치할 플러그인 목록과 gstack 스킬 목록. 프로젝트 파일이 있으면 기본 목록을 통째로 대체 |
+| `team/config.claude.sh`/`team/config.codex.sh` | 설치할 플러그인 목록. 프로젝트 파일이 있으면 기본 목록을 통째로 대체 |
 
 - 지침은 팀 파인에만 주입하고 프로젝트의 `CLAUDE.md`, `AGENTS.md`에는 쓰지 않는다. 예전 setup이 병합한 마커 블록은 다음 실행 때 지운다
 - 지침을 바꾸려면 대상 프로젝트에 같은 이름의 `team/prompts/*.md`를 둔다. 있는 파일만 저장소 원본을 대신한다
 - Claude 플러그인은 목록 전체를 이 프로젝트에만 설치한다(`claude plugin install <플러그인> --scope local`). 이 프로젝트 local 범위에 이미 설치, 활성화돼 있으면 "이미 설치됨"만 출력
 - Codex 플러그인은 `codex`의 격리 `CODEX_HOME`(`.team/codex/.codex-home`)에 설치한다. 이미 있으면 "이미 설치됨"만 출력
-- gstack은 플러그인이 아니라 스킬만 쓴다. Claude 스킬은 프로젝트 `.claude/skills/`에 링크하고 `.git/info/exclude`에 올린다. 같은 이름의 사용자 파일은 덮어쓰지 않는다
 
 ## 운영
 

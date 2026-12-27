@@ -258,45 +258,6 @@ team_owned_clean() {
     rm -f "$dir/.ai-setup-owned"
 }
 
-link_skill() {
-    # 사용법: link_skill <대상> <링크 경로>
-    # 스킬 링크를 만든다. 같은 대상을 가리키는 링크가 이미 있으면 "이미 있음"만 알리고 0을 반환한다.
-    # 같은 경로의 다른 항목은 사용자 것이므로 덮어쓰지 않고 1을 반환한다.
-    local target="$1" link="$2"
-    if [ -L "$link" ] && [ "$(realpath "$link" 2>/dev/null)" = "$target" ]; then
-        echo "  ℹ️  ${link#"$PROJECT_DIR"/} 이미 있음"
-        return 0
-    fi
-    if [ -e "$link" ] || [ -L "$link" ]; then
-        echo -e "${YELLOW}  ⚠️  '${link#"$PROJECT_DIR"/}'에 기존 항목이 있어 덮어쓰지 않습니다 (사용자 항목 보존)${NC}" >&2
-        return 1
-    fi
-    mkdir -p "$(dirname "$link")"
-    ln -s "$target" "$link"
-}
-
-link_gstack_skills() {
-    # 사용법: link_gstack_skills <스킬 루트> <링크 디렉터리> <스킬>...
-    # 루트의 스킬 디렉터리를 링크 디렉터리에 연결한다. 프로젝트 안이면 git 로컬 제외 목록에도 올린다.
-    local root="$1" dest="$2" skill src
-    shift 2
-    for skill in "$@"; do
-        case "$skill" in
-            ""|.|..|*/*)
-                echo -e "${YELLOW}  ⚠️  gstack 스킬 이름 오류: $skill${NC}" >&2
-                continue
-                ;;
-        esac
-        src="$root/$skill"
-        if [ ! -f "$src/SKILL.md" ]; then
-            echo -e "${YELLOW}  ⚠️  gstack에 스킬 '$skill'이 없습니다.${NC}" >&2
-            continue
-        fi
-        link_skill "$(realpath "$src")" "$dest/$skill" || continue
-        case "$dest" in "$PROJECT_DIR/.team"/*) ;; "$PROJECT_DIR"/*) git_exclude_add "/${dest#"$PROJECT_DIR"/}/$skill" ;; esac
-    done
-}
-
 # ── 유틸: 셸 인자 직렬화 ────────────────────────────────────
 shell_quote() {
     # 작은따옴표를 포함한 값을 POSIX 셸의 한 인자로 직렬화한다.
@@ -549,10 +510,6 @@ start_codex_in_pane() {
 
     # cwd는 프로젝트 루트다. .team/<역할>은 격리된 CODEX_HOME을 두는 상태 저장소일 뿐이다.
     local role_codex_home="$TEAM_SKILLS_ROOT/$role/.codex-home"
-    local gstack_env=""
-    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ] && [ -n "$(codex_gstack_skills)" ]; then
-        gstack_env="export GSTACK_STATE_ROOT=$(shell_quote "$TEAM_SKILLS_ROOT/_assets/gstack/state") && "
-    fi
     write_codex_role_agents "$role" "$role_codex_home" "$pane_id" "$state_key" || return 1
 
     local model_arg="--model $(shell_quote "$model")"
@@ -577,7 +534,7 @@ start_codex_in_pane() {
     # 파일 쓰기 경계는 --add-dir로 별도 유지한다.
     local tmux_tmpdir="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)"
     tmux send-keys -t "$pane" \
-        "cd $(shell_quote "$PROJECT_DIR") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && ${commit_env}$(say_state_exports) && ${gstack_env}$(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
+        "cd $(shell_quote "$PROJECT_DIR") && export CODEX_HOME=$(shell_quote "$role_codex_home") && export PATH=$(shell_quote "$(role_path "$role")") && ${commit_env}$(say_state_exports) && $(shell_quote "$codex_bin") $permission_args --dangerously-bypass-hook-trust --add-dir $(shell_quote "$PROJECT_DIR") --add-dir $(shell_quote "$tmux_tmpdir") --add-dir $(shell_quote "$BUSY_STATE_DIR") --add-dir $(shell_quote "$REPORT_STATE_DIR") --add-dir $(shell_quote "$QUEUE_STATE_DIR") -c 'sandbox_workspace_write.network_access=true' -c check_for_update_on_startup=false $model_arg $reasoning_arg" Enter
 
     # 낮은 파인에서는 대화상자 제목이 잘려도 신뢰 선택지가 남는다.
     local trust_pattern='Do you trust the contents\|Trust this folder?\|1\. Trust and continue'
@@ -652,11 +609,11 @@ start_codex_in_pane() {
 # ── 공통 (Claude, Codex) — 사전 요구사항 확인 ───────────────
 used_agents_list="${!USED_AGENTS[*]}"
 # 표시 번호는 실제로 도는 단계만 센다 — 단일 공급자 팀에서 번호가 건너뛰지 않게.
-# 공통 3단계(사전 확인, 레이아웃, 기동) + Claude 2 + Codex 2.
+# 공통 3단계(사전 확인, 레이아웃, 기동) + Claude 1 + Codex 1.
 STEP=0
 TOTAL=3
-[ -n "${USED_AGENTS[claude]:-}" ] && TOTAL=$((TOTAL + 2))
-[ -n "${USED_AGENTS[codex]:-}" ] && TOTAL=$((TOTAL + 2))
+[ -n "${USED_AGENTS[claude]:-}" ] && TOTAL=$((TOTAL + 1))
+[ -n "${USED_AGENTS[codex]:-}" ] && TOTAL=$((TOTAL + 1))
 step "공통 (Claude, Codex) — 사전 요구사항 확인 (${used_agents_list})..."
 
 MISSING=()
@@ -860,9 +817,9 @@ ensure_playwright_browser() {
 
 if [ -n "${USED_AGENTS[claude]:-}" ]; then
 
-# ── Claude — 필요한 plugin, skill 설치 ────────────────────────────
+# ── Claude — 필요한 plugin 설치 ────────────────────────────
 # 플러그인은 통째로 현재 프로젝트의 local 범위에만 설치한다(.claude/settings.local.json, git 제외). 전역 설정은 바꾸지 않는다.
-step "Claude — 필요한 plugin, skill 설치..."
+step "Claude — 필요한 plugin 설치..."
 
 install_claude_plugins() {
     # 이 프로젝트 local 범위에 이미 설치, 활성화된 것은 안내만 하고 나머지만 마켓플레이스 등록 후 설치한다.
@@ -899,50 +856,12 @@ install_claude_plugins
 
 ensure_playwright_browser
 
-GSTACK_DIR="$HOME/.claude/skills/gstack"
-
-install_claude_gstack() {
-    # gstack 스킬 목록이 있으면 공식 위치에 공식 setup으로 설치한다.
-    # 이미 설치돼 있으면 건드리지 않는다. 갱신은 gstack 자체 업데이트(/gstack-upgrade)가 맡는다.
-    # ponytail: clone 후 setup이 실패한 설치본도 다음 실행에서 설치됨으로 본다. 수동 재실행을 안내한다.
-    [ "${#CLAUDE_GSTACK_SKILLS[@]}" -gt 0 ] || return 0
-    if [ -x "$GSTACK_DIR/setup" ]; then
-        echo "  ℹ️  gstack 이미 설치됨"
-        return 0
-    fi
-    if ! command -v bun >/dev/null; then
-        echo -e "${YELLOW}  ⚠️  bun이 없어 gstack 설치를 건너뜁니다 (설치: curl -fsSL https://bun.sh/install | bash)${NC}" >&2
-        return 1
-    fi
-    git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$GSTACK_DIR" -q || return 1
-    # 비대화형 setup은 질문 없이 기본값을 쓴다. 전역 훅(~/.claude/settings.json)은 팀 파인에도 로드된다.
-    if (cd "$GSTACK_DIR" && timeout 600 ./setup --host claude </dev/null); then
-        echo "  ✅  gstack 새로 설치됨"
-    else
-        echo -e "${YELLOW}  ⚠️  gstack setup 실패 또는 timeout (수동 확인: cd $GSTACK_DIR && ./setup --host claude)${NC}" >&2
-        return 1
-    fi
-}
-install_claude_gstack || true
-
-# ── Claude — 런타임 준비 ───────────────────────────────────
-# 파인은 프로젝트 루트에서 뜨므로 gstack 스킬은 프로젝트 .claude/skills/에 링크하고 git 로컬 제외 목록에 올린다.
-step "Claude — 런타임 준비 (gstack 스킬 링크)..."
-
-# 폴더가 symlink면 링크가 프로젝트 밖에 생기므로 만들지 않는다.
-if [ -L "$PROJECT_DIR/.claude" ] || [ -L "$PROJECT_DIR/.claude/skills" ]; then
-    echo -e "${YELLOW}  ⚠️ $PROJECT_DIR/.claude 또는 그 skills 폴더가 symlink라 gstack 스킬을 링크하지 않습니다${NC}"
-elif [ -d "$GSTACK_DIR" ]; then
-    link_gstack_skills "$GSTACK_DIR" "$PROJECT_DIR/.claude/skills" "${CLAUDE_GSTACK_SKILLS[@]}"
-fi
-echo -e "${GREEN}  ✅ Claude 런타임 준비 완료${NC}"
-
 fi
 
 if [ -n "${USED_AGENTS[codex]:-}" ]; then
 
-# ── Codex — 필요한 plugin, skill 설치 ──────────────────────────────────
-step "Codex — 필요한 plugin, skill 설치..."
+# ── Codex — 필요한 plugin 설치 ──────────────────────────────────
+step "Codex — 필요한 plugin 설치..."
 
 base_codex_home="${CODEX_HOME:-$HOME/.codex}"
 
@@ -1003,46 +922,6 @@ prepare_codex_role_home() {
     done
 }
 
-codex_gstack_skills() {
-    local skill
-    for skill in "${CODEX_GSTACK_SKILLS[@]}"; do
-        printf 'gstack-%s\n' "${skill#gstack-}"
-    done
-}
-
-prepare_codex_gstack() {
-    local skill needed=() missing=false
-    mapfile -t needed < <(codex_gstack_skills)
-    [ "${#needed[@]}" -gt 0 ] || return 0
-
-    local root="$TEAM_SKILLS_ROOT/_assets/gstack"
-    local source="$root/source" install_home="$root/codex-home"
-    for skill in "${needed[@]}"; do
-        [ -f "$install_home/skills/$skill/SKILL.md" ] || missing=true
-    done
-    if [ "$missing" != true ]; then
-        echo "  ℹ️  gstack 이미 설치됨"
-        return 0
-    fi
-    # 기본 설치는 Core 팩만 깐다. 배정 스킬을 --include로 지정해야 diagram, health 등 선택 팩 스킬이 생긴다.
-    local includes; includes="$(printf '%s\n' "${needed[@]#gstack-}" | sort -u | paste -sd,)"
-    mkdir -p "$root" "$install_home" "$root/state" "$root/tmp" "$root/bun-cache" || return 1
-    if [ ! -x "$source/setup" ]; then
-        git clone --single-branch --depth 1 https://github.com/garrytan/gstack.git "$source" || return 1
-    fi
-    # 공식 설치가 생성한 훅은 자산 홈에 둔다. 실행 파인에는 선택한 스킬만 연결한다.
-    (
-        cd "$source" || exit 1
-        PATH="$TEAM_PATH" CODEX_HOME="$install_home" GSTACK_STATE_ROOT="$root/state" \
-            BUN_TMPDIR="$root/tmp" BUN_INSTALL_CACHE_DIR="$root/bun-cache" \
-            ./setup --host codex --include "$includes"
-    ) || return 1
-    for skill in "${needed[@]}"; do
-        [ -f "$install_home/skills/$skill/SKILL.md" ] || return 1
-    done
-    echo "  ✅  gstack 새로 설치됨"
-}
-
 for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
     [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
     role="${MEMBER_NAMES[$role_index]}"
@@ -1050,32 +929,15 @@ for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
 done
 ensure_playwright_browser
 
-if ! prepare_codex_gstack; then
-    echo -e "${YELLOW}⚠️  Codex gstack 설치 실패. 다음 실행에서 재시도합니다.${NC}" >&2
-fi
-
-# ── Codex — 런타임 준비 ──────────────────────────────────
-step "Codex — 런타임 준비 (gstack 스킬 링크)..."
-
-# 프로젝트 루트에서 뜨므로 프로젝트의 AGENTS.md와 .codex/agents는 그대로 읽힌다. gstack 스킬만 격리된 CODEX_HOME에 링크한다.
-for ((role_index = 0; role_index < PANE_COUNT; role_index++)); do
-    [ "${MEMBER_AGENTS[$role_index]}" = "codex" ] || continue
-    role="${MEMBER_NAMES[$role_index]}"
-    if [ -d "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" ]; then
-        mapfile -t gstack_skills < <(codex_gstack_skills)
-        link_gstack_skills "$TEAM_SKILLS_ROOT/_assets/gstack/codex-home/skills" "$TEAM_SKILLS_ROOT/$role/.codex-home/skills" "${gstack_skills[@]}"
-    fi
-done
-echo -e "${GREEN}  ✅ Codex 런타임 준비 완료${NC}"
 fi
 
 # ── 공통 (Claude, Codex) — Chromium 시스템 라이브러리 ──────
 ensure_chromium_deps() {
-    # Playwright MCP, gstack이 받은 Chromium이 시스템 라이브러리(libnss3 등) 부족으로 뜨지 않으면
+    # Playwright MCP가 받은 Chromium이 시스템 라이브러리(libnss3 등) 부족으로 뜨지 않으면
     # 파인 기동 전에 공식 install-deps로 설치한다. 내부에서 sudo를 쓰므로 터미널에서 비밀번호를 물을 수 있다.
     local bin missing=""
     command -v apt-get >/dev/null && command -v ldd >/dev/null || return 0
-    # ponytail: 기본 캐시 배치만 본다. PLAYWRIGHT_BROWSERS_PATH=0, GSTACK_CHROMIUM_PATH 같은 비기본 위치는 수동 설치 안내로 대신한다.
+    # ponytail: 기본 캐시 배치만 본다. PLAYWRIGHT_BROWSERS_PATH=0 같은 비기본 위치는 수동 설치 안내로 대신한다.
     for bin in "${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"/chromium*/chrome*/chrome*; do
         [ -f "$bin" ] && [ -x "$bin" ] || continue
         missing="$(ldd "$bin" 2>/dev/null | awk '/not found/ { print $1 }' | sort -u | tr '\n' ' ')"
@@ -1086,7 +948,7 @@ ensure_chromium_deps() {
     if [ -t 0 ] && npx -y playwright install-deps chromium; then
         echo -e "  ${GREEN}✅ Chromium 시스템 라이브러리 설치 완료${NC}"
     else
-        echo -e "${YELLOW}  ⚠️  설치하지 못했습니다. 브라우저 스킬(Playwright MCP, gstack qa-only, design-review, diagram)이 동작하지 않습니다.${NC}" >&2
+        echo -e "${YELLOW}  ⚠️  설치하지 못했습니다. Playwright MCP가 동작하지 않습니다.${NC}" >&2
         echo -e "${YELLOW}     수동 설치: npx -y playwright install-deps chromium${NC}" >&2
     fi
 }

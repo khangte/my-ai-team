@@ -71,10 +71,10 @@ EOF
 for n in npx git bun; do printf '#!/bin/bash\necho "%s $*" >> "$STUB_MARK"\nexit 97\n' "$n" > "$HOME/.local/bin/$n"; done
 chmod +x "$HOME/.local/bin"/*
 
-# 임시 프로젝트: 플러그인, gstack 목록이 비어 설치 단계가 외부에 나가지 않게 한다.
+# 임시 프로젝트: 플러그인 목록이 비어 설치 단계가 외부에 나가지 않게 한다.
 p="$t/proj"; mkdir -p "$p/team"
-printf 'declare -A CLAUDE_PLUGIN_MARKETPLACES=()\nCLAUDE_PLUGINS=()\nCLAUDE_GSTACK_SKILLS=()\n' > "$p/team/config.claude.sh"
-printf 'CODEX_PLUGINS=()\nCODEX_GSTACK_SKILLS=()\n' > "$p/team/config.codex.sh"
+printf 'declare -A CLAUDE_PLUGIN_MARKETPLACES=()\nCLAUDE_PLUGINS=()\n' > "$p/team/config.claude.sh"
+printf 'CODEX_PLUGINS=()\n' > "$p/team/config.codex.sh"
 cat > "$p/team/members.conf" <<'EOF'
 # 사용자 주석은 보존된다
 SESSION=rr-test
